@@ -45,6 +45,6 @@ python3 -m unittest discover -s tests -v # run the tests
 docker compose -f compose.yaml -f compose.build.yaml up -d --build   # build and run the container locally
 ```
 
-Releasing: bump `__version__` in `dubarr/__init__.py`, add a section to `CHANGELOG.md`, push, then push a tag `vX.Y.Z`. GitHub Actions runs the tests, publishes `ghcr.io/specops13/dubarr:X.Y.Z` (amd64 and arm64), checks it starts, and creates the release with `dubarr-compose.yaml` attached.
+Releasing: add a section to `CHANGELOG.md`, raise `__version__` in `dubarr/__init__.py`, and push to `main`. GitHub Actions runs the tests, tags `vX.Y.Z`, publishes `ghcr.io/specops13/dubarr:X.Y.Z` (amd64 and arm64), checks it starts, and creates the release with `dubarr-compose.yaml` attached.
 
 Passkeys can be tried locally at `http://localhost:8191` (browsers allow `localhost` without HTTPS).

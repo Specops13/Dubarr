@@ -1,9 +1,17 @@
 name: Release
-# Push a tag like v0.2.0 to publish ghcr.io/specops13/dubarr:0.2.0 (and :latest)
-# and create a GitHub release with a ready-to-paste Dockhand compose file.
+# Raising __version__ in dubarr/__init__.py on main publishes
+# ghcr.io/specops13/dubarr:<version> (and :latest), tags v<version> and creates a
+# GitHub release with a ready-to-paste Dockhand compose file. Nothing happens when
+# a release for that version already exists. Can also be started by hand.
 on:
   push:
-    tags: ["v*.*.*"]
+    branches: [main]
+    paths: ["dubarr/__init__.py"]
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -15,29 +23,41 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check the tag matches the app version
+      - name: Read the version; skip if it is already released
         id: v
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          tag="${GITHUB_REF_NAME#v}"
-          app=$(python3 -c "import dubarr;print(dubarr.__version__)")
-          [ "$tag" = "$app" ] || { echo "tag $tag != dubarr.__version__ $app"; exit 1; }
-          echo "version=$tag" >> "$GITHUB_OUTPUT"
+          v=$(python3 -c "import dubarr;print(dubarr.__version__)")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "v$v" >/dev/null 2>&1; then
+            echo "v$v is already released; nothing to do."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: actions/setup-python@v5
+        if: steps.v.outputs.skip != 'true'
         with:
           python-version: "3.14"
       - name: Tests must pass
+        if: steps.v.outputs.skip != 'true'
         run: python -m unittest discover -s tests
 
       - uses: docker/setup-qemu-action@v3
+        if: steps.v.outputs.skip != 'true'
       - uses: docker/setup-buildx-action@v3
+        if: steps.v.outputs.skip != 'true'
       - uses: docker/login-action@v3
+        if: steps.v.outputs.skip != 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push the image (amd64 and arm64)
+        if: steps.v.outputs.skip != 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -49,6 +69,7 @@ jobs:
             ghcr.io/specops13/dubarr:latest
 
       - name: Smoke-test the published image with the release compose file
+        if: steps.v.outputs.skip != 'true'
         env:
           WEB_PASSWORD: release-check-123
         run: |
@@ -62,6 +83,7 @@ jobs:
           docker compose -f dubarr-compose.yaml down -v
 
       - name: Create the GitHub release
+        if: steps.v.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -79,5 +101,5 @@ jobs:
 
           Image: \`ghcr.io/specops13/dubarr:$v\`
           NOTES
-          gh release create "$GITHUB_REF_NAME" dubarr-compose.yaml \
+          gh release create "v$v" dubarr-compose.yaml --target "$GITHUB_SHA" \
             --title "Dubarr $v" --notes-file notes.md --latest
