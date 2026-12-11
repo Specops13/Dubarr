@@ -2,6 +2,20 @@
 
 Each release has a `dubarr-compose.yaml` on its GitHub release page: paste it into a Dockhand stack and deploy.
 
+## v0.2.0 - 2026-12-11
+
+Users. Still no Sonarr connection; that's next.
+
+- Change your own username under Account (asks for your password).
+- New **Users** tab for admins: add users with a temporary password (they pick their own at first sign-in), rename them, choose Admin or Viewer, reset someone's sign-in, or remove them.
+- **Viewers** can look but not change anything, and don't see the security log. Admins can do everything.
+- **Reset sign-in** is for someone who's locked out: it sets a temporary password, turns off their two-factor, removes their passkeys and signs them out.
+- Dubarr won't let you remove or demote the last admin.
+- Usernames ignore case when signing in.
+- `FORCE_PASSWORD_RESET` now finds your admin even after you've renamed it.
+
+To upgrade, paste this release's `dubarr-compose.yaml` over the old one and redeploy. Your account, passkeys and settings carry over.
+
 ## v0.1.0 - 2026-12-11
 
 First deployable build. It doesn't talk to Sonarr yet; deploy it to try sign-in, passkeys and Caddy on your own setup.

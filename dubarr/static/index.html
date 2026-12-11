@@ -10,15 +10,30 @@
 <body>
 <header>
   <h1>Dub<span>arr</span></h1>
-  <nav><button class="on" type="button">Account</button></nav>
+  <nav id="nav">
+    <button type="button" data-tab="account" class="on">Account</button>
+    <button type="button" data-tab="users" id="nav-users" class="hide">Users</button>
+  </nav>
   <div class="spacer"></div>
   <span class="who" id="who"></span>
   <form method="post" action="/logout" id="logout-form"><button class="link" type="submit">Sign out</button></form>
 </header>
 <main>
-  <div id="pw-banner" class="warn hide">You're still using the default password. Change it below.</div>
+  <div id="pw-banner" class="warn hide">You're using a temporary or default password. Change it under Account › Password.</div>
   <div id="nologin-banner" class="info hide">Sign-in is turned off (LOGIN_ENABLED=false). Only run like this behind another login.</div>
-  <p class="muted">Dubarr is still being built. The dashboard, series and Sonarr pages come next; this page covers your account.</p>
+  <p class="muted">Dubarr is still being built. The dashboard, series and Sonarr pages come next.</p>
+
+  <div id="tab-account">
+  <section class="card">
+    <h2>Username</h2>
+    <div class="form">
+      <label for="un-new">Username <span class="help" id="un-role"></span></label>
+      <input id="un-new" autocomplete="username" maxlength="40">
+      <label for="un-pw">Current password</label>
+      <input id="un-pw" type="password" autocomplete="current-password">
+      <div class="mt12"><button id="un-save" type="button">Change username</button></div>
+    </div>
+  </section>
 
   <div class="grid2">
     <section class="card">
@@ -86,10 +101,33 @@
     <div class="mt12"><button id="sess-revoke" class="sec" type="button">Sign out all other sessions</button></div>
   </section>
 
-  <section class="card">
+  <section class="card hide" id="sec-card">
     <h2>Security log</h2>
     <table><thead><tr><th>When</th><th>Event</th></tr></thead><tbody id="sec-list"></tbody></table>
   </section>
+  </div>
+
+  <div id="tab-users" class="hide">
+  <section class="card">
+    <h2>Users</h2>
+    <p class="help">Admins can do everything, including managing users and changing Sonarr. Viewers can look but not change anything.</p>
+    <table><thead><tr><th>Username</th><th>Role</th><th>Sign-in</th><th>Last seen</th><th></th></tr></thead>
+      <tbody id="user-list"></tbody></table>
+  </section>
+  <section class="card">
+    <h2>Add a user</h2>
+    <div class="form">
+      <label for="nu-name">Username</label>
+      <input id="nu-name" maxlength="40" autocomplete="off">
+      <label for="nu-pw">Temporary password (at least 10 characters)</label>
+      <input id="nu-pw" type="password" autocomplete="new-password">
+      <label for="nu-role">Role</label>
+      <select id="nu-role"><option value="viewer">Viewer</option><option value="admin">Admin</option></select>
+      <div class="mt12"><button id="nu-add" type="button">Add user</button></div>
+      <p class="help">They'll be asked to choose their own password when they first sign in.</p>
+    </div>
+  </section>
+  </div>
 </main>
 <div id="toast" class="toast hide"></div>
 <script src="/static/passkey.js"></script>

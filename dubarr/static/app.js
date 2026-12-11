@@ -47,10 +47,15 @@
     return [br, os].filter(Boolean).join(" on ") || ua.slice(0, 60);
   }
 
+  let me = {};
   async function loadMe() {
-    const me = await getJSON("/api/me");
+    me = await getJSON("/api/me");
     if (!me.username) return;
-    $("who").textContent = me.username;
+    $("who").textContent = me.username + (me.role === "viewer" ? " (viewer)" : "");
+    if (!$("un-new").dataset.edited) $("un-new").value = me.username;
+    $("un-role").textContent = "(" + me.role + ")";
+    $("nav-users").classList.toggle("hide", me.role !== "admin");
+    $("sec-card").classList.toggle("hide", me.role !== "admin");
     $("pw-banner").classList.toggle("hide", !me.must_change_password);
     $("nologin-banner").classList.toggle("hide", me.login_enabled);
     $("logout-form").classList.toggle("hide", !me.login_enabled);
@@ -103,6 +108,7 @@
   }
 
   async function loadSecurity() {
+    if (me.role !== "admin") return;
     const r = await getJSON("/api/activity?kind=security&limit=50");
     const tb = $("sec-list");
     tb.replaceChildren();
@@ -115,7 +121,89 @@
     }
   }
 
-  function refresh() { loadMe(); loadPasskeys(); loadSessions(); loadSecurity(); }
+  function button(label, cls, onClick) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "sm " + (cls || "sec");
+    b.textContent = label;
+    b.addEventListener("click", onClick);
+    return b;
+  }
+
+  async function loadUsers() {
+    if (me.role !== "admin") return;
+    const r = await getJSON("/api/users");
+    const tb = $("user-list");
+    tb.replaceChildren();
+    for (const u of r.users || []) {
+      const tr = document.createElement("tr");
+      cell(tr, u.username + (u.you ? " (you)" : ""));
+      const roleTd = cell(tr, "");
+      const sel = document.createElement("select");
+      for (const role of ["admin", "viewer"]) {
+        const o = document.createElement("option");
+        o.value = role; o.textContent = role === "admin" ? "Admin" : "Viewer";
+        o.selected = u.role === role;
+        sel.appendChild(o);
+      }
+      sel.addEventListener("change", async () => {
+        const res = await post("/api/users/" + u.id, {role: sel.value});
+        say(res); refresh();
+      });
+      roleTd.appendChild(sel);
+      const bits = [];
+      if (u.must_change_password) bits.push("temporary password");
+      if (u.totp_enabled) bits.push("2FA");
+      if (u.passkeys) bits.push(u.passkeys + " passkey" + (u.passkeys > 1 ? "s" : ""));
+      cell(tr, bits.join(", ") || "password");
+      cell(tr, when(u.last_seen));
+      const act = document.createElement("div");
+      act.className = "row";
+      cell(tr, "").appendChild(act);
+      act.appendChild(button("Rename", "sec", async () => {
+        const name = prompt("New username for " + u.username, u.username);
+        if (!name || name === u.username) return;
+        say(await post("/api/users/" + u.id, {username: name.trim()})); refresh();
+      }));
+      if (!u.you) {
+        act.appendChild(button("Reset sign-in", "sec", async () => {
+          const pw = prompt("Temporary password for " + u.username + " (at least 10 characters).\n" +
+            "This also turns off their two-factor, removes their passkeys and signs them out.");
+          if (!pw) return;
+          say(await post("/api/users/" + u.id + "/reset", {password: pw})); refresh();
+        }));
+        act.appendChild(button("Remove", "red", async () => {
+          if (!confirm("Remove " + u.username + "? They won't be able to sign in.")) return;
+          say(await post("/api/users/" + u.id + "/delete")); refresh();
+        }));
+      }
+      tb.appendChild(tr);
+    }
+  }
+
+  function showTab(name) {
+    for (const b of document.querySelectorAll("#nav button")) b.classList.toggle("on", b.dataset.tab === name);
+    $("tab-account").classList.toggle("hide", name !== "account");
+    $("tab-users").classList.toggle("hide", name !== "users");
+  }
+  for (const b of document.querySelectorAll("#nav button")) b.addEventListener("click", () => showTab(b.dataset.tab));
+
+  async function refresh() {
+    await loadMe();
+    loadPasskeys(); loadSessions(); loadSecurity(); loadUsers();
+  }
+
+  $("un-new").addEventListener("input", () => { $("un-new").dataset.edited = "1"; });
+  $("un-save").addEventListener("click", async () => {
+    const r = await post("/api/account/username", {username: $("un-new").value.trim(), password: $("un-pw").value});
+    say(r);
+    if (!r.error) { $("un-pw").value = ""; delete $("un-new").dataset.edited; refresh(); }
+  });
+  $("nu-add").addEventListener("click", async () => {
+    const r = await post("/api/users", {username: $("nu-name").value.trim(), password: $("nu-pw").value, role: $("nu-role").value});
+    say(r);
+    if (!r.error) { $("nu-name").value = $("nu-pw").value = ""; refresh(); }
+  });
 
   $("pw-save").addEventListener("click", async () => {
     if ($("pw-new").value !== $("pw-new2").value) return toast("The new passwords don't match", true);

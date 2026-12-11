@@ -30,6 +30,7 @@ dubarr.example.com {
 - The first start creates the admin from `WEB_USER` / `WEB_PASSWORD` (default `admin` / `changeme`). While the default password is in use, a banner asks you to change it.
 - **Two-factor codes** (optional): Account > Two-factor codes > Set up, then scan the QR code with any authenticator app.
 - **Passkeys** (optional): Account > Passkeys > Add passkey. Then use "Sign in with a passkey" on the sign-in page; no password or code is needed. Passkeys only work over **HTTPS** on a host name (for example through Caddy), and only at the address you added them on. Set `PUBLIC_URL` to that address.
+- **Users:** change your own username under Account. Admins can add users (Admin or Viewer), rename them, reset their sign-in or remove them on the Users tab. Viewers can look but not change anything.
 - Five wrong attempts from one address lock it out for 5 minutes, doubling each time up to an hour.
 - Lost access? Set `FORCE_PASSWORD_RESET: "some-new-password"` and redeploy. That resets the admin password, turns off two-factor, removes passkeys and signs everyone out. Remove the variable again afterwards, or it resets on every start.
 - Behind Caddy, put Caddy's IP in `TRUSTED_PROXIES` so lockouts see the real client address and cookies are marked Secure.

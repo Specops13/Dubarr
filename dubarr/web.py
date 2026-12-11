@@ -121,6 +121,12 @@ class Session:
     id: int            # 0 when LOGIN_ENABLED is false
     user_id: int
     username: str
+    role: str = "admin"
+
+    @property
+    def is_admin(self) -> bool:
+        """True for admins."""
+        return self.role == "admin"
 
 
 Route = Callable[["Handler", re.Match[str], dict[str, Any]], Any]
@@ -287,9 +293,9 @@ class Handler(BaseHTTPRequestHandler):
         """The signed-in session, or None. With login turned off, always the admin."""
         if not self.ctx.login_enabled:
             user = auth.first_user(self.conn)
-            return Session(0, user["id"], user["username"]) if user else None
+            return Session(0, user["id"], user["username"], user["role"]) if user else None
         row = auth.get_session(self.conn, self.read_cookie())
-        return Session(row["id"], row["user_id"], row["username"]) if row else None
+        return Session(row["id"], row["user_id"], row["username"], row["role"]) if row else None
 
     def require_session(self) -> Session:
         """The session, or raise 401."""
@@ -353,16 +359,20 @@ class Handler(BaseHTTPRequestHandler):
             if method != "GET" and not self.same_origin():
                 self.security(f"Blocked a cross-site {method} to {path[:60]} from {self.client_ip()}")
                 raise HttpError(403, "Cross-site request blocked")
-            for route_method, pattern, func, public in ROUTES:
+            for route_method, pattern, func, access in ROUTES:
                 if route_method != method:
                     continue
                 match = pattern.fullmatch(path)
                 if match:
                     query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
-                    if not public and self.session() is None:
-                        if is_api:
-                            raise HttpError(401, "Sign in required")
-                        return self.redirect("/login")
+                    if access != PUBLIC:
+                        sess = self.session()
+                        if sess is None:
+                            if is_api:
+                                raise HttpError(401, "Sign in required")
+                            return self.redirect("/login")
+                        if access == ADMIN and not sess.is_admin:
+                            raise HttpError(403, "Only admins can do that")
                     result = func(self, match, query)
                     if result is not None:
                         self.send_json(200, result)
@@ -563,7 +573,9 @@ class Handler(BaseHTTPRequestHandler):
         sess = self.require_session()
         user = auth.get_user(self.conn, sess.user_id)
         return {
+            "id": user["id"],
             "username": user["username"],
+            "role": user["role"],
             "must_change_password": bool(user["must_change_pw"]),
             "totp_enabled": bool(user["totp_secret_enc"]),
             "passkeys": len(auth.list_passkeys(self.conn, user["id"])),
@@ -739,20 +751,119 @@ class Handler(BaseHTTPRequestHandler):
                       f"from {self.client_ip()}")
         return {"message": f"Passkey '{row['name']}' removed"}
 
+    # ================================================================ users
+
+    def post_username(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Change your own username; needs your password."""
+        _sess, user = self._current_user()
+        data = self.read_json()
+        new = str(data.get("username", "")).strip()
+        self._check_password(user, data.get("password"), "change the username")
+        try:
+            old = auth.rename_user(self.conn, user["id"], new)
+        except auth.UserError as err:
+            raise HttpError(400, str(err)) from None
+        self.security(f"{old} renamed themselves to {new} from {self.client_ip()}")
+        return {"message": f"Username changed to {new}"}
+
+    def get_users(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """All users (admins only)."""
+        me = self.require_session()
+        return {"users": [
+            {"id": r["id"], "username": r["username"], "role": r["role"],
+             "created_at": r["created_at"], "must_change_password": bool(r["must_change_pw"]),
+             "totp_enabled": bool(r["totp_enabled"]), "passkeys": r["passkeys"],
+             "last_seen": r["last_seen"], "you": r["id"] == me.user_id}
+            for r in auth.list_users(self.conn)]}
+
+    def post_user_create(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Add a user with a temporary password (admins only)."""
+        me = self.require_session()
+        data = self.read_json()
+        name = str(data.get("username", "")).strip()
+        role = str(data.get("role", "viewer"))
+        try:
+            auth.create_user(self.conn, name, str(data.get("password", "")), role)
+        except auth.UserError as err:
+            raise HttpError(400, str(err)) from None
+        self.security(f"{me.username} added {role} '{name}' from {self.client_ip()}")
+        return {"message": f"Added {name}. They'll be asked to pick their own password "
+                           "when they first sign in."}
+
+    def _target(self, m: re.Match[str]) -> sqlite3.Row:
+        user = auth.get_user(self.conn, int(m.group(1)))
+        if user is None:
+            raise HttpError(404, "No such user")
+        return user
+
+    def post_user_update(self, m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Rename a user and/or change their role (admins only)."""
+        me = self.require_session()
+        target = self._target(m)
+        data = self.read_json()
+        changes = []
+        try:
+            if "username" in data and str(data["username"]).strip() != target["username"]:
+                new = str(data["username"]).strip()
+                auth.rename_user(self.conn, target["id"], new)
+                changes.append(f"renamed '{target['username']}' to '{new}'")
+            if "role" in data and data["role"] != target["role"]:
+                auth.set_role(self.conn, target["id"], str(data["role"]))
+                changes.append(f"made '{data.get('username', target['username'])}' {data['role']}")
+        except auth.UserError as err:
+            raise HttpError(400, str(err)) from None
+        if not changes:
+            return {"message": "Nothing to change"}
+        self.security(f"{me.username} {' and '.join(changes)} from {self.client_ip()}")
+        return {"message": "Saved"}
+
+    def post_user_reset(self, m: re.Match[str], _q: dict[str, str]) -> Any:
+        """New temporary password, 2FA off, passkeys removed, signed out (admins only)."""
+        me = self.require_session()
+        target = self._target(m)
+        data = self.read_json()
+        try:
+            keys, sessions = auth.reset_sign_in(self.conn, target["id"], str(data.get("password", "")))
+        except auth.UserError as err:
+            raise HttpError(400, str(err)) from None
+        self.security(f"{me.username} reset sign-in for '{target['username']}' from "
+                      f"{self.client_ip()}: new temporary password, two-factor off, "
+                      f"{keys} passkey(s) removed, {sessions} session(s) ended")
+        return {"message": f"Reset {target['username']}. Give them the temporary password; "
+                           "they'll choose a new one when they sign in."}
+
+    def post_user_delete(self, m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Remove a user (admins only; not yourself)."""
+        me = self.require_session()
+        target = self._target(m)
+        self.read_json()
+        if target["id"] == me.user_id:
+            raise HttpError(400, "You can't remove yourself. Ask another admin.")
+        try:
+            auth.delete_user(self.conn, target["id"])
+        except auth.UserError as err:
+            raise HttpError(400, str(err)) from None
+        self.security(f"{me.username} removed user '{target['username']}' from {self.client_ip()}")
+        return {"message": f"Removed {target['username']}"}
+
     # ================================================================ activity
 
     def get_activity(self, _m: re.Match[str], q: dict[str, str]) -> Any:
         """Recent Activity rows, optionally of one kind."""
-        self.require_session()
+        sess = self.require_session()
         limit = min(max(_int(q.get("limit"), 100), 1), 500)
         kind = q.get("kind", "")
         if kind and kind not in db.ACTIVITY_KINDS:
             raise HttpError(400, "Unknown activity kind")
+        if kind == "security" and not sess.is_admin:
+            raise HttpError(403, "Only admins can see the security log")
         sql = "SELECT id, ts, kind, message, series_id, episode_id FROM activity"
         args: list[Any] = []
         if kind:
             sql += " WHERE kind = ?"
             args.append(kind)
+        elif not sess.is_admin:
+            sql += " WHERE kind != 'security'"
         rows = self.conn.execute(sql + " ORDER BY id DESC LIMIT ?", (*args, limit)).fetchall()
         return {"activity": [dict(r) for r in rows]}
 
@@ -776,29 +887,37 @@ def _r(pattern: str) -> re.Pattern[str]:
     return re.compile(pattern)
 
 
-# (method, path regex, handler, public?)
-ROUTES: list[tuple[str, re.Pattern[str], Route, bool]] = [
-    ("GET", _r(r"/healthz"), Handler.get_healthz, True),
-    ("GET", _r(r"/favicon\.(?:svg|ico)"), Handler.get_favicon, True),
-    ("GET", _r(r"/static/([A-Za-z0-9_.-]+)"), Handler.get_static, True),
-    ("GET", _r(r"/login"), Handler.get_login, True),
-    ("POST", _r(r"/login"), Handler.post_login, True),
-    ("GET", _r(r"/login/2fa"), Handler.get_login_2fa, True),
-    ("POST", _r(r"/login/2fa"), Handler.post_login_2fa, True),
-    ("POST", _r(r"/logout"), Handler.post_logout, True),
-    ("POST", _r(r"/api/passkey/login/options"), Handler.post_passkey_login_options, True),
-    ("POST", _r(r"/api/passkey/login"), Handler.post_passkey_login, True),
-    ("GET", _r(r"/"), Handler.get_index, False),
-    ("GET", _r(r"/api/me"), Handler.get_me, False),
-    ("POST", _r(r"/api/account/password"), Handler.post_password, False),
-    ("POST", _r(r"/api/account/totp/setup"), Handler.post_totp_setup, False),
-    ("POST", _r(r"/api/account/totp/enable"), Handler.post_totp_enable, False),
-    ("POST", _r(r"/api/account/totp/disable"), Handler.post_totp_disable, False),
-    ("GET", _r(r"/api/account/sessions"), Handler.get_sessions, False),
-    ("POST", _r(r"/api/account/sessions/revoke-others"), Handler.post_revoke_others, False),
-    ("GET", _r(r"/api/account/passkeys"), Handler.get_passkeys, False),
-    ("POST", _r(r"/api/account/passkeys/options"), Handler.post_passkey_options, False),
-    ("POST", _r(r"/api/account/passkeys"), Handler.post_passkey_register, False),
-    ("POST", _r(r"/api/account/passkeys/(\d+)/delete"), Handler.post_passkey_delete, False),
-    ("GET", _r(r"/api/activity"), Handler.get_activity, False),
+PUBLIC, USER, ADMIN = "public", "user", "admin"
+
+# (method, path regex, handler, who may call it)
+ROUTES: list[tuple[str, re.Pattern[str], Route, str]] = [
+    ("GET", _r(r"/healthz"), Handler.get_healthz, PUBLIC),
+    ("GET", _r(r"/favicon\.(?:svg|ico)"), Handler.get_favicon, PUBLIC),
+    ("GET", _r(r"/static/([A-Za-z0-9_.-]+)"), Handler.get_static, PUBLIC),
+    ("GET", _r(r"/login"), Handler.get_login, PUBLIC),
+    ("POST", _r(r"/login"), Handler.post_login, PUBLIC),
+    ("GET", _r(r"/login/2fa"), Handler.get_login_2fa, PUBLIC),
+    ("POST", _r(r"/login/2fa"), Handler.post_login_2fa, PUBLIC),
+    ("POST", _r(r"/logout"), Handler.post_logout, PUBLIC),
+    ("POST", _r(r"/api/passkey/login/options"), Handler.post_passkey_login_options, PUBLIC),
+    ("POST", _r(r"/api/passkey/login"), Handler.post_passkey_login, PUBLIC),
+    ("GET", _r(r"/"), Handler.get_index, USER),
+    ("GET", _r(r"/api/me"), Handler.get_me, USER),
+    ("POST", _r(r"/api/account/password"), Handler.post_password, USER),
+    ("POST", _r(r"/api/account/username"), Handler.post_username, USER),
+    ("POST", _r(r"/api/account/totp/setup"), Handler.post_totp_setup, USER),
+    ("POST", _r(r"/api/account/totp/enable"), Handler.post_totp_enable, USER),
+    ("POST", _r(r"/api/account/totp/disable"), Handler.post_totp_disable, USER),
+    ("GET", _r(r"/api/account/sessions"), Handler.get_sessions, USER),
+    ("POST", _r(r"/api/account/sessions/revoke-others"), Handler.post_revoke_others, USER),
+    ("GET", _r(r"/api/account/passkeys"), Handler.get_passkeys, USER),
+    ("POST", _r(r"/api/account/passkeys/options"), Handler.post_passkey_options, USER),
+    ("POST", _r(r"/api/account/passkeys"), Handler.post_passkey_register, USER),
+    ("POST", _r(r"/api/account/passkeys/(\d+)/delete"), Handler.post_passkey_delete, USER),
+    ("GET", _r(r"/api/users"), Handler.get_users, ADMIN),
+    ("POST", _r(r"/api/users"), Handler.post_user_create, ADMIN),
+    ("POST", _r(r"/api/users/(\d+)"), Handler.post_user_update, ADMIN),
+    ("POST", _r(r"/api/users/(\d+)/reset"), Handler.post_user_reset, ADMIN),
+    ("POST", _r(r"/api/users/(\d+)/delete"), Handler.post_user_delete, ADMIN),
+    ("GET", _r(r"/api/activity"), Handler.get_activity, USER),
 ]

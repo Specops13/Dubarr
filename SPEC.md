@@ -22,7 +22,7 @@ In scope for v1:
 - A login page matching SwitchLog and UpdateWatch.
 - Deployed as one Docker Compose stack in Dockhand.
 
-Out of scope for v1 (section 14): quality upgrades, Radarr, Authentik SSO, multi-user roles.
+Out of scope for v1 (section 14): quality upgrades, Radarr, Authentik SSO. (Multiple users with admin and viewer roles were added on 2026-12-11; see R-92.)
 
 Hard rules:
 
@@ -340,6 +340,7 @@ The login follows UpdateWatch v3 and SwitchLog exactly; if the UpdateWatch code 
 - R-88 Secrets (Sonarr API key, Discord webhook, TOTP secret) are encrypted at rest. The key is `DUBARR_SECRET_KEY` if set, otherwise a random 32-byte key in `/data/secret.key` (mode 600). Stdlib-only construction: encrypt-then-MAC, keys derived with HKDF-SHA256, a SHA-256 counter-mode keystream, an HMAC-SHA256 tag and a random 16-byte nonce. The API never returns secret values; the UI shows `••••••` and a Replace button.
 - R-89 The Activity tab includes a security log: sign-ins, failures, lockouts, password and 2FA changes, settings changes.
 - R-91 Passkeys (added 2026-12-11 at Dylan's request): under Account you can add passkeys (phone, Windows Hello, security key) after re-entering your password, name them, see when each was last used, and remove them. The sign-in page has "Sign in with a passkey", which needs no username, password or 2FA code because the passkey itself checks your PIN, fingerprint or face (user verification is required). Password sign-in stays as a backup. Passkeys work only over HTTPS or `localhost`, on a host name rather than an IP, and only at the address they were added on (`PUBLIC_URL` when set, otherwise the address in the browser). Verification is stdlib-only: ES256, EdDSA and RS256 are checked in pure Python, attestation is `none`, signature counters must increase, each challenge is single-use for 5 minutes, and failures count toward the same lockout. `FORCE_PASSWORD_RESET` also removes all passkeys. Passkeys are stored in a `passkeys` table (credential id, COSE public key, algorithm, counter, name, address, created and last-used times).
+- R-92 Users (added 2026-12-11 at Dylan's request): you can change your own username (needs your password). Admins get a Users page to add users with a temporary password (changed at first sign-in), rename users, set a role, reset someone's sign-in (new temporary password, two-factor off, passkeys removed, signed out) and remove users. Roles: admin (everything, including users and any Sonarr change) and viewer (can look, can't change anything; no security log). Usernames are unique regardless of case. Dubarr refuses to remove or demote the last admin, and an admin can't remove themselves. `FORCE_PASSWORD_RESET` applies to the user named `WEB_USER` if it still exists, otherwise the oldest admin, and makes that user an admin. Every change is in the security log.
 - R-90 Posters load from Sonarr's `remotePoster` URL or through `/api/poster/{id}`. The Sonarr API key never appears in anything sent to the browser.
 
 ## 11. Docker deployment (Dockhand)
@@ -536,6 +537,7 @@ These stay out of v1 so the dub rule ships first:
 - More rules: subtitle presence, release group preferences per series.
 - Watch a whole Sonarr tag or "all anime" as a shortcut, while the app's own list stays the source of truth.
 - Authentik OIDC sign-in, with local login kept as a backup.
+- Viewers approving finds (a third role) if that turns out to be wanted.
 - ntfy and Gotify alongside Discord, a daily digest, quiet hours.
 - A shared starter template for your apps (login, Discord, settings, compose packaging), reused by SwitchLog, UpdateWatch and Dubarr.
 - A Prometheus `/metrics` endpoint and a Home Assistant sensor for counts.

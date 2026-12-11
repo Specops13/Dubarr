@@ -251,13 +251,122 @@ def get_user(conn: sqlite3.Connection, user_id: int) -> sqlite3.Row | None:
 
 
 def get_user_by_name(conn: sqlite3.Connection, username: str) -> sqlite3.Row | None:
-    """Look up a user by username."""
-    return conn.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+    """Look up a user by username (case doesn't matter)."""
+    return conn.execute("SELECT * FROM users WHERE username = ? COLLATE NOCASE",
+                        (username,)).fetchone()
 
 
 def first_user(conn: sqlite3.Connection) -> sqlite3.Row | None:
-    """The admin (v1 has a single user)."""
-    return conn.execute("SELECT * FROM users ORDER BY id LIMIT 1").fetchone()
+    """The oldest admin (used when sign-in is turned off), else the oldest user."""
+    return conn.execute(
+        "SELECT * FROM users ORDER BY role != 'admin', id LIMIT 1").fetchone()
+
+
+# --------------------------------------------------------------------------
+# User management
+# --------------------------------------------------------------------------
+
+ROLES = ("admin", "viewer")
+USERNAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@-]{0,39}")
+
+
+class UserError(ValueError):
+    """A user change was refused; the message is safe to show."""
+
+
+def username_problem(name: str) -> str | None:
+    """Why a username is refused, or None."""
+    if not USERNAME_RE.fullmatch(name):
+        return ("Usernames are 1-40 characters: letters, digits and . _ @ -, "
+                "starting with a letter or digit")
+    return None
+
+
+def list_users(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Every user with sign-in details for the Users page."""
+    return conn.execute(
+        "SELECT u.id, u.username, u.role, u.created_at, u.must_change_pw, "
+        "u.totp_secret_enc IS NOT NULL AS totp_enabled, "
+        "(SELECT COUNT(*) FROM passkeys p WHERE p.user_id = u.id) AS passkeys, "
+        "(SELECT MAX(last_seen_at) FROM sessions s WHERE s.user_id = u.id AND s.step = 2) AS last_seen "
+        "FROM users u ORDER BY u.username COLLATE NOCASE").fetchall()
+
+
+def admin_count(conn: sqlite3.Connection) -> int:
+    """How many admins exist."""
+    return int(conn.execute("SELECT COUNT(*) FROM users WHERE role = 'admin'").fetchone()[0])
+
+
+def _check_name_free(conn: sqlite3.Connection, name: str, except_id: int | None = None) -> None:
+    problem = username_problem(name)
+    if problem:
+        raise UserError(problem)
+    other = get_user_by_name(conn, name)
+    if other is not None and other["id"] != except_id:
+        raise UserError(f"The username '{name}' is already taken")
+
+
+def create_user(conn: sqlite3.Connection, username: str, password: str, role: str) -> int:
+    """Add a user who must change the temporary password at first sign-in."""
+    if role not in ROLES:
+        raise UserError("Role must be admin or viewer")
+    _check_name_free(conn, username)
+    problem = password_problem(password)
+    if problem:
+        raise UserError(problem.replace("New password", "Temporary password"))
+    cur = conn.execute(
+        "INSERT INTO users (username, pw_hash, must_change_pw, created_at, role) "
+        "VALUES (?, ?, 1, ?, ?)", (username, hash_password(password), db.utcnow(), role))
+    return int(cur.lastrowid)
+
+
+def rename_user(conn: sqlite3.Connection, user_id: int, new_name: str) -> str:
+    """Change a username; returns the old one."""
+    user = get_user(conn, user_id)
+    if user is None:
+        raise UserError("No such user")
+    _check_name_free(conn, new_name, except_id=user_id)
+    conn.execute("UPDATE users SET username = ? WHERE id = ?", (new_name, user_id))
+    return str(user["username"])
+
+
+def set_role(conn: sqlite3.Connection, user_id: int, role: str) -> None:
+    """Change a role, refusing to demote the last admin."""
+    if role not in ROLES:
+        raise UserError("Role must be admin or viewer")
+    user = get_user(conn, user_id)
+    if user is None:
+        raise UserError("No such user")
+    if user["role"] == "admin" and role != "admin" and admin_count(conn) <= 1:
+        raise UserError("Dubarr needs at least one admin")
+    conn.execute("UPDATE users SET role = ? WHERE id = ?", (role, user_id))
+
+
+def delete_user(conn: sqlite3.Connection, user_id: int) -> sqlite3.Row:
+    """Remove a user with their sessions and passkeys; never the last admin."""
+    user = get_user(conn, user_id)
+    if user is None:
+        raise UserError("No such user")
+    if user["role"] == "admin" and admin_count(conn) <= 1:
+        raise UserError("Dubarr needs at least one admin")
+    conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    return user
+
+
+def reset_sign_in(conn: sqlite3.Connection, user_id: int, temp_password: str) -> tuple[int, int]:
+    """New temporary password, two-factor off, passkeys removed, signed out everywhere.
+
+    Returns (passkeys removed, sessions ended).
+    """
+    problem = password_problem(temp_password)
+    if problem:
+        raise UserError(problem.replace("New password", "Temporary password"))
+    conn.execute(
+        "UPDATE users SET pw_hash = ?, must_change_pw = 1, totp_secret_enc = NULL, "
+        "totp_last_step = NULL WHERE id = ?", (hash_password(temp_password), user_id))
+    keys = conn.execute("DELETE FROM passkeys WHERE user_id = ?", (user_id,)).rowcount
+    sessions = conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,)).rowcount
+    return keys, sessions
 
 
 def ensure_admin(conn: sqlite3.Connection, username: str, password: str,
@@ -270,24 +379,28 @@ def ensure_admin(conn: sqlite3.Connection, username: str, password: str,
     user = first_user(conn)
     if user is None:
         conn.execute(
-            "INSERT INTO users (username, pw_hash, must_change_pw, created_at) "
-            "VALUES (?, ?, ?, ?)",
+            "INSERT INTO users (username, pw_hash, must_change_pw, created_at, role) "
+            "VALUES (?, ?, ?, ?, 'admin')",
             (username, hash_password(password), int(password == DEFAULT_PASSWORD), db.utcnow()))
         db.log_activity(conn, "security", f"Created admin user '{username}' on first start")
         log.info("created admin user %s", username)
         user = first_user(conn)
     if force_reset:
+        # WEB_USER if that user exists (it may have been renamed), else the oldest admin.
+        user = get_user_by_name(conn, username) or first_user(conn)
         conn.execute(
             "UPDATE users SET pw_hash = ?, totp_secret_enc = NULL, totp_last_step = NULL, "
-            "must_change_pw = 1 WHERE id = ?", (hash_password(force_reset), user["id"]))
+            "must_change_pw = 1, role = 'admin' WHERE id = ?",
+            (hash_password(force_reset), user["id"]))
         conn.execute("DELETE FROM sessions WHERE user_id = ?", (user["id"],))
         removed = conn.execute("DELETE FROM passkeys WHERE user_id = ?", (user["id"],)).rowcount
         db.log_activity(conn, "security",
                         f"Password for '{user['username']}' reset by FORCE_PASSWORD_RESET; "
                         f"two-factor turned off, {removed} passkey(s) removed and all "
                         "sessions signed out")
-        log.warning("FORCE_PASSWORD_RESET applied; remove it from the compose file now")
-        user = first_user(conn)
+        log.warning("FORCE_PASSWORD_RESET applied to '%s'; remove it from the compose file now",
+                    user["username"])
+        user = get_user(conn, user["id"])
     assert user is not None
     return user
 
@@ -346,7 +459,7 @@ def get_session(conn: sqlite3.Connection, token: str | None,
     if not token or len(token) > 100:
         return None
     row = conn.execute(
-        "SELECT s.*, u.username FROM sessions s JOIN users u ON u.id = s.user_id "
+        "SELECT s.*, u.username, u.role FROM sessions s JOIN users u ON u.id = s.user_id "
         "WHERE s.token_hash = ?", (token_hash(token),)).fetchone()
     if row is None or row["step"] != step:
         return None

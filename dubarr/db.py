@@ -228,6 +228,9 @@ MIGRATIONS: list[Migration] = [
     # step 1 = password accepted, waiting for the two-factor code; 2 = signed in
     (2, "ALTER TABLE sessions ADD COLUMN step INTEGER NOT NULL DEFAULT 2"),
     (3, _SCHEMA_V3_PASSKEYS),
+    # roles (admin, viewer) and usernames unique regardless of case
+    (4, "ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'admin'; "
+        "CREATE UNIQUE INDEX idx_users_username_nocase ON users(username COLLATE NOCASE)"),
 ]
 
 
