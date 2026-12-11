@@ -4,6 +4,27 @@ Self-hosted web app that watches the Sonarr anime series you pick, finds episode
 
 **Status:** under construction. Done so far: the app skeleton, database and settings; sign-in and security. Next: the Sonarr connection.
 
+## Install in Dockhand
+
+1. In Dockhand, go to **Stacks > From Git** and add the repository `https://github.com/Specops13/Dubarr`, branch `main`, compose file `compose.yaml`.
+2. Add stack variables (they override the defaults in `compose.yaml`; nothing secret lives in the repo):
+   - `WEB_PASSWORD`: your first admin password (only used the very first time; change it in the app afterwards).
+   - `PUBLIC_URL`: your HTTPS address, for example `https://dubarr.example.com` (needed for passkeys).
+   - `TRUSTED_PROXIES`: Caddy's IP, if you reach Dubarr through Caddy.
+   - Optional: `SONARR_URL`, `SONARR_API_KEY` (both can be set in the app later), `TZ` (default `America/New_York`), `DUBARR_PORT` (default `8191`).
+3. Deploy. Dockhand builds the image from the repo (Python on Alpine, no registry) and starts it. Open `http://<docker-host>:8191` and sign in as `admin`.
+4. To update, sync or redeploy the stack; it rebuilds from the latest `main`. Your data lives in the `dubarr_data` volume and survives redeploys.
+
+The container runs as user 10001 with a read-only filesystem, no Linux capabilities, and `/data` as its only writable folder.
+
+Behind Caddy:
+
+```
+dubarr.example.com {
+    reverse_proxy <docker-host>:8191
+}
+```
+
 ## Signing in
 
 - The first start creates the admin from `WEB_USER` / `WEB_PASSWORD` (default `admin` / `changeme`). While the default password is in use, a banner asks you to change it.

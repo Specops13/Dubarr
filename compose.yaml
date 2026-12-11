@@ -1,0 +1,50 @@
+# Dubarr stack for Dockhand.
+#
+# Deploy it as a Git stack: Stacks > From Git > repository https://github.com/Specops13/Dubarr,
+# branch main, compose path compose.yaml. Dockhand clones the repo and builds the image
+# from it, so there is no registry. Set the variables below as Dockhand stack variables
+# (at least WEB_PASSWORD); nothing secret needs to live in this file.
+services:
+  dubarr:
+    build: .
+    image: dubarr:local
+    pull_policy: build            # rebuild from the checked-out code on every deploy
+    container_name: dubarr
+    restart: unless-stopped
+    ports:
+      - "${DUBARR_PORT:-8191}:8191"
+    environment:
+      WEB_USER: "${WEB_USER:-admin}"
+      WEB_PASSWORD: "${WEB_PASSWORD:-changeme}"       # first start only; change it in the app after that
+      TZ: "${TZ:-America/New_York}"
+      SONARR_URL: "${SONARR_URL:-}"                   # e.g. http://<host-ip>:8989; can be set in the app
+      SONARR_API_KEY: "${SONARR_API_KEY:-}"           # optional; can be set in the app (stored encrypted)
+      PUBLIC_URL: "${PUBLIC_URL:-}"                   # your HTTPS address, e.g. https://dubarr.example.com (needed for passkeys)
+      TRUSTED_PROXIES: "${TRUSTED_PROXIES:-}"         # Caddy's IP if you reach Dubarr through Caddy
+      DUBARR_SECRET_KEY: "${DUBARR_SECRET_KEY:-}"     # optional: keeps the encryption key out of the data volume
+      FORCE_PASSWORD_RESET: "${FORCE_PASSWORD_RESET:-}"  # emergency only: new admin password; clear it after one start
+      LOGIN_ENABLED: "${LOGIN_ENABLED:-true}"         # "false" only behind another login such as Authentik
+      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+    volumes:
+      - dubarr_data:/data
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8191/healthz',timeout=3)"]
+      interval: 60s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+volumes:
+  dubarr_data:

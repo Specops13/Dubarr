@@ -1,0 +1,48 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.12", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Unit and end-to-end tests (standard library only)
+        run: python -m unittest discover -s tests -v
+
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image and start it with the compose security settings
+        env:
+          WEB_PASSWORD: ci-password-123
+        run: docker compose -f compose.yaml up -d --build
+      - name: Wait until healthy
+        run: |
+          for i in $(seq 1 30); do
+            s=$(docker inspect -f '{{.State.Health.Status}}' dubarr)
+            echo "health: $s"; [ "$s" = healthy ] && break; sleep 2
+          done
+          [ "$(docker inspect -f '{{.State.Health.Status}}' dubarr)" = healthy ]
+      - name: Check it serves and runs locked down
+        run: |
+          curl -fsS http://127.0.0.1:8191/healthz
+          curl -fsS http://127.0.0.1:8191/login | grep -q "Dubarr sign in"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: http://127.0.0.1:8191' \
+                 --data 'username=admin&password=ci-password-123' http://127.0.0.1:8191/login)
+          [ "$code" = 303 ]
+          docker exec dubarr python3 -c "import os;assert os.getuid()==10001;import time;time.strftime('%Z')"
+          docker exec dubarr sh -c 'touch /app/x' && exit 1 || echo "app files are read-only"
+          docker exec dubarr python3 -c "import zoneinfo;zoneinfo.ZoneInfo('America/New_York')"
+          docker exec dubarr sh -c 'ls -ln /data'
+      - name: Logs
+        if: always()
+        run: docker logs dubarr
