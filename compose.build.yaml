@@ -1,0 +1,7 @@
+# Development and CI only: build the image from this checkout instead of pulling it.
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+services:
+  dubarr:
+    build: .
+    image: dubarr:local
+    pull_policy: build

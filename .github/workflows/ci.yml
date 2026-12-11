@@ -24,7 +24,7 @@ jobs:
       - name: Build the image and start it with the compose security settings
         env:
           WEB_PASSWORD: ci-password-123
-        run: docker compose -f compose.yaml up -d --build
+        run: docker compose -f compose.yaml -f compose.build.yaml up -d --build
       - name: Wait until healthy
         run: |
           for i in $(seq 1 30); do

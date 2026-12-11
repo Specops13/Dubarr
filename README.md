@@ -6,14 +6,14 @@ Self-hosted web app that watches the Sonarr anime series you pick, finds episode
 
 ## Install in Dockhand
 
-1. In Dockhand, go to **Stacks > From Git** and add the repository `https://github.com/Specops13/Dubarr`, branch `main`, compose file `compose.yaml`.
-2. Add stack variables (they override the defaults in `compose.yaml`; nothing secret lives in the repo):
-   - `WEB_PASSWORD`: your first admin password (only used the very first time; change it in the app afterwards).
-   - `PUBLIC_URL`: your HTTPS address, for example `https://dubarr.example.com` (needed for passkeys).
-   - `TRUSTED_PROXIES`: Caddy's IP, if you reach Dubarr through Caddy.
-   - Optional: `SONARR_URL`, `SONARR_API_KEY` (both can be set in the app later), `TZ` (default `America/New_York`), `DUBARR_PORT` (default `8191`).
-3. Deploy. Dockhand builds the image from the repo (Python on Alpine, no registry) and starts it. Open `http://<docker-host>:8191` and sign in as `admin`.
-4. To update, sync or redeploy the stack; it rebuilds from the latest `main`. Your data lives in the `dubarr_data` volume and survives redeploys.
+1. Open the [latest release](https://github.com/Specops13/Dubarr/releases/latest) and download **dubarr-compose.yaml**.
+2. In Dockhand, create a stack and paste the whole file in.
+3. Set `WEB_PASSWORD` (your first admin password; change it in the app afterwards). If you use Caddy, also set `PUBLIC_URL` (your HTTPS address, needed for passkeys) and `TRUSTED_PROXIES` (Caddy's IP). You can edit the file or use Dockhand stack variables.
+4. Deploy, open `http://<docker-host>:8191` and sign in as `admin`.
+
+To upgrade, paste the newer release's `dubarr-compose.yaml` over the old one and redeploy. Your data lives in the `dubarr_data` volume and is kept.
+
+Other optional settings: `SONARR_URL` and `SONARR_API_KEY` (both can be set in the app), `TZ` (default `America/New_York`), `DUBARR_PORT` (default `8191`).
 
 The container runs as user 10001 with a read-only filesystem, no Linux capabilities, and `/data` as its only writable folder.
 
@@ -42,6 +42,9 @@ Python 3.12+ standard library only, no dependencies.
 ```sh
 DATA_DIR=./data python3 app.py           # http://127.0.0.1:8191, sign in as admin / changeme
 python3 -m unittest discover -s tests -v # run the tests
+docker compose -f compose.yaml -f compose.build.yaml up -d --build   # build and run the container locally
 ```
+
+Releasing: bump `__version__` in `dubarr/__init__.py`, add a section to `CHANGELOG.md`, push, then push a tag `vX.Y.Z`. GitHub Actions runs the tests, publishes `ghcr.io/specops13/dubarr:X.Y.Z` (amd64 and arm64), checks it starts, and creates the release with `dubarr-compose.yaml` attached.
 
 Passkeys can be tried locally at `http://localhost:8191` (browsers allow `localhost` without HTTPS).

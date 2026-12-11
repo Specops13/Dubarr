@@ -1,14 +1,13 @@
 # Dubarr stack for Dockhand.
 #
-# Deploy it as a Git stack: Stacks > From Git > repository https://github.com/Specops13/Dubarr,
-# branch main, compose path compose.yaml. Dockhand clones the repo and builds the image
-# from it, so there is no registry. Set the variables below as Dockhand stack variables
-# (at least WEB_PASSWORD); nothing secret needs to live in this file.
+# Easiest: download dubarr-compose.yaml from the latest GitHub release
+# (https://github.com/Specops13/Dubarr/releases/latest), paste it into a new Dockhand
+# stack, set WEB_PASSWORD, deploy. That file is this one with the version pinned.
+# The ${...} values can be set as Dockhand stack variables; nothing secret needs to
+# live in this file.
 services:
   dubarr:
-    build: .
-    image: dubarr:local
-    pull_policy: build            # rebuild from the checked-out code on every deploy
+    image: ghcr.io/specops13/dubarr:${DUBARR_VERSION:-latest}
     container_name: dubarr
     restart: unless-stopped
     ports:

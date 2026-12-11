@@ -1,0 +1,83 @@
+name: Release
+# Push a tag like v0.2.0 to publish ghcr.io/specops13/dubarr:0.2.0 (and :latest)
+# and create a GitHub release with a ready-to-paste Dockhand compose file.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag matches the app version
+        id: v
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          app=$(python3 -c "import dubarr;print(dubarr.__version__)")
+          [ "$tag" = "$app" ] || { echo "tag $tag != dubarr.__version__ $app"; exit 1; }
+          echo "version=$tag" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Tests must pass
+        run: python -m unittest discover -s tests
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push the image (amd64 and arm64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: VERSION=${{ steps.v.outputs.version }}
+          tags: |
+            ghcr.io/specops13/dubarr:${{ steps.v.outputs.version }}
+            ghcr.io/specops13/dubarr:latest
+
+      - name: Smoke-test the published image with the release compose file
+        env:
+          WEB_PASSWORD: release-check-123
+        run: |
+          python3 scripts/release_compose.py "${{ steps.v.outputs.version }}" > dubarr-compose.yaml
+          docker compose -f dubarr-compose.yaml up -d
+          for i in $(seq 1 30); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' dubarr)" = healthy ] && break; sleep 2
+          done
+          [ "$(docker inspect -f '{{.State.Health.Status}}' dubarr)" = healthy ]
+          curl -fsS http://127.0.0.1:8191/login | grep -q "Dubarr sign in"
+          docker compose -f dubarr-compose.yaml down -v
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          v="${{ steps.v.outputs.version }}"
+          awk -v h="## v$v" '$0 ~ "^## v" {p = (index($0, h) == 1)} p' CHANGELOG.md | tail -n +2 > notes.md
+          [ -s notes.md ] || { echo "CHANGELOG.md has no section for v$v"; exit 1; }
+          cat >> notes.md <<NOTES
+
+          ## Deploy in Dockhand
+
+          1. Download **dubarr-compose.yaml** below.
+          2. In Dockhand, create a stack (or open your existing Dubarr stack) and paste the whole file in.
+          3. Set \`WEB_PASSWORD\` the first time (in the file or as a stack variable). Also set \`PUBLIC_URL\` and \`TRUSTED_PROXIES\` if you use Caddy.
+          4. Deploy. Your data is kept in the \`dubarr_data\` volume across upgrades.
+
+          Image: \`ghcr.io/specops13/dubarr:$v\`
+          NOTES
+          gh release create "$GITHUB_REF_NAME" dubarr-compose.yaml \
+            --title "Dubarr $v" --notes-file notes.md --latest

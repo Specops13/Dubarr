@@ -2,6 +2,12 @@
 ARG BASE=python:3.14-alpine
 FROM ${BASE}
 
+ARG VERSION=dev
+LABEL org.opencontainers.image.title="Dubarr" \
+      org.opencontainers.image.description="Finds anime episodes with no English audio and gets Sonarr to grab a dub" \
+      org.opencontainers.image.source="https://github.com/Specops13/Dubarr" \
+      org.opencontainers.image.version="${VERSION}"
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     DATA_DIR=/data \

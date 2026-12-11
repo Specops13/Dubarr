@@ -5,4 +5,6 @@ data
 **/__pycache__
 *.md
 compose.yaml
+compose.build.yaml
+scripts
 Dockerfile
