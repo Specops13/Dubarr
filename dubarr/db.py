@@ -6,6 +6,7 @@ All times are stored as UTC ISO 8601 strings (see ``utcnow``).
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sqlite3
 import threading
@@ -39,6 +40,8 @@ SONARR_CHANGE_ACTIONS = (
 )
 
 ACTIVITY_RETENTION_DAYS = 90
+
+log = logging.getLogger("dubarr.db")
 
 
 def utcnow() -> str:
@@ -200,9 +203,31 @@ CREATE TABLE sonarr_changes (
 );
 """
 
+_SCHEMA_V3_PASSKEYS = """
+ALTER TABLE users ADD COLUMN webauthn_handle TEXT;
+CREATE TABLE passkeys (
+    id             INTEGER PRIMARY KEY,
+    user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    credential_id  TEXT NOT NULL UNIQUE,
+    public_key     TEXT NOT NULL,
+    alg            INTEGER NOT NULL,
+    sign_count     INTEGER NOT NULL DEFAULT 0,
+    name           TEXT NOT NULL,
+    transports     TEXT,
+    backed_up      INTEGER NOT NULL DEFAULT 0,
+    rp_id          TEXT NOT NULL,
+    created_at     TEXT NOT NULL,
+    last_used_at   TEXT
+);
+CREATE INDEX idx_passkeys_user ON passkeys(user_id)
+"""
+
 # Append new migrations here; never edit a released one.
 MIGRATIONS: list[Migration] = [
     (1, _SCHEMA_V1),
+    # step 1 = password accepted, waiting for the two-factor code; 2 = signed in
+    (2, "ALTER TABLE sessions ADD COLUMN step INTEGER NOT NULL DEFAULT 2"),
+    (3, _SCHEMA_V3_PASSKEYS),
 ]
 
 
@@ -215,6 +240,46 @@ def connect(path: str) -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys=ON")
     conn.execute("PRAGMA busy_timeout=30000")
     return conn
+
+
+class Database:
+    """Hands each thread its own connection to one database file.
+
+    ``sqlite3`` connections must not be shared between threads that run
+    transactions, and the web server runs one thread per request.
+    """
+
+    def __init__(self, path: str) -> None:
+        self.path = path
+        self._local = threading.local()
+        self._all: list[sqlite3.Connection] = []
+        self._lock = threading.Lock()
+
+    def conn(self) -> sqlite3.Connection:
+        """This thread's connection, opened on first use."""
+        c = getattr(self._local, "conn", None)
+        if c is None:
+            c = connect(self.path)
+            self._local.conn = c
+            with self._lock:
+                self._all.append(c)
+        return c
+
+    def close(self) -> None:
+        """Close every connection opened through this object."""
+        with self._lock:
+            for c in self._all:
+                try:
+                    c.close()
+                except sqlite3.Error:
+                    pass
+            self._all.clear()
+        self._local = threading.local()
+
+
+def as_conn(source: "sqlite3.Connection | Database") -> sqlite3.Connection:
+    """Return a usable connection from a connection or a Database."""
+    return source.conn() if isinstance(source, Database) else source
 
 
 def schema_version(conn: sqlite3.Connection) -> int:
@@ -421,13 +486,18 @@ class Settings:
     so they are never written in plain text by accident.
     """
 
-    def __init__(self, conn: sqlite3.Connection,
+    def __init__(self, source: "sqlite3.Connection | Database",
                  encrypt: Callable[[str], str] | None = None,
                  decrypt: Callable[[str], str] | None = None) -> None:
-        self.conn = conn
+        self._source = source
         self.encrypt = encrypt
         self.decrypt = decrypt
         self._lock = threading.Lock()
+
+    @property
+    def conn(self) -> sqlite3.Connection:
+        """The connection for the calling thread."""
+        return as_conn(self._source)
 
     def get(self, key: str) -> Any:
         """Return a setting's value, or its default when unset."""
@@ -444,7 +514,12 @@ class Settings:
         if row["encrypted"]:
             if self.decrypt is None:
                 raise RuntimeError(f"no decryptor available for {key}")
-            raw = self.decrypt(raw)
+            try:
+                raw = self.decrypt(raw)
+            except ValueError:
+                log.warning("could not decrypt saved %s (did DUBARR_SECRET_KEY "
+                            "change?); treating it as unset", key)
+                return spec.default
         return json.loads(raw)
 
     def is_set(self, key: str) -> bool:
@@ -497,6 +572,12 @@ class Settings:
             else:
                 out[key] = self.get(key)
         return out
+
+    def clear(self, key: str) -> None:
+        """Remove a stored value so the default applies again."""
+        if key not in SETTINGS:
+            raise KeyError(key)
+        self.conn.execute("DELETE FROM settings WHERE key = ?", (key,))
 
     def _secret_is_set(self, key: str) -> bool:
         row = self.conn.execute(

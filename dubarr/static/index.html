@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dubarr</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header>
+  <h1>Dub<span>arr</span></h1>
+  <nav><button class="on" type="button">Account</button></nav>
+  <div class="spacer"></div>
+  <span class="who" id="who"></span>
+  <form method="post" action="/logout" id="logout-form"><button class="link" type="submit">Sign out</button></form>
+</header>
+<main>
+  <div id="pw-banner" class="warn hide">You're still using the default password. Change it below.</div>
+  <div id="nologin-banner" class="info hide">Sign-in is turned off (LOGIN_ENABLED=false). Only run like this behind another login.</div>
+  <p class="muted">Dubarr is still being built. The dashboard, series and Sonarr pages come next; this page covers your account.</p>
+
+  <div class="grid2">
+    <section class="card">
+      <h2>Password</h2>
+      <div class="form">
+        <label for="pw-current">Current password</label>
+        <input id="pw-current" type="password" autocomplete="current-password">
+        <label for="pw-new">New password (at least 10 characters)</label>
+        <input id="pw-new" type="password" autocomplete="new-password">
+        <label for="pw-new2">New password again</label>
+        <input id="pw-new2" type="password" autocomplete="new-password">
+        <div class="mt12"><button id="pw-save" type="button">Change password</button></div>
+        <p class="help">Changing it signs out your other devices.</p>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Two-factor codes <span id="tfa-badge" class="b b-off">Off</span></h2>
+      <div id="tfa-off" class="form">
+        <p class="help">Ask for a 6-digit code from an authenticator app after your password.</p>
+        <label for="tfa-pw">Current password</label>
+        <input id="tfa-pw" type="password" autocomplete="current-password">
+        <div class="mt12"><button id="tfa-start" type="button">Set up</button></div>
+      </div>
+      <div id="tfa-setup" class="form hide">
+        <p class="help">Scan this with your authenticator app, or type the key in by hand.</p>
+        <img id="tfa-qr" class="qr" alt="QR code for your authenticator app">
+        <div id="tfa-secret" class="key"></div>
+        <label for="tfa-code">Code from the app</label>
+        <input id="tfa-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7">
+        <div class="mt12"><button id="tfa-enable" type="button">Turn on</button></div>
+      </div>
+      <div id="tfa-on" class="form hide">
+        <p class="help">To turn it off, enter your password and a current code.</p>
+        <label for="tfa-dpw">Current password</label>
+        <input id="tfa-dpw" type="password" autocomplete="current-password">
+        <label for="tfa-dcode">Code from the app</label>
+        <input id="tfa-dcode" inputmode="numeric" autocomplete="one-time-code" maxlength="7">
+        <div class="mt12"><button id="tfa-disable" class="red" type="button">Turn off</button></div>
+      </div>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Passkeys</h2>
+    <p class="help">Sign in with your phone, computer or security key instead of a password and code.
+      A passkey works only at the address you add it on, which must be HTTPS.</p>
+    <div id="pk-unsupported" class="info hide">This browser can't use passkeys at this address. Open Dubarr through its HTTPS name (for example via Caddy) to add one.</div>
+    <table><thead><tr><th>Name</th><th>Added</th><th>Last used</th><th>Address</th><th></th></tr></thead>
+      <tbody id="pk-list"></tbody></table>
+    <div id="pk-add" class="form mt12">
+      <h3>Add a passkey</h3>
+      <label for="pk-name">Name (for example "Pixel" or "YubiKey")</label>
+      <input id="pk-name" maxlength="60">
+      <label for="pk-pw">Current password</label>
+      <input id="pk-pw" type="password" autocomplete="current-password">
+      <div class="mt12"><button id="pk-start" type="button">Add passkey</button></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Signed-in devices</h2>
+    <table><thead><tr><th>Device</th><th>IP</th><th>Signed in</th><th>Last seen</th></tr></thead>
+      <tbody id="sess-list"></tbody></table>
+    <div class="mt12"><button id="sess-revoke" class="sec" type="button">Sign out all other sessions</button></div>
+  </section>
+
+  <section class="card">
+    <h2>Security log</h2>
+    <table><thead><tr><th>When</th><th>Event</th></tr></thead><tbody id="sec-list"></tbody></table>
+  </section>
+</main>
+<div id="toast" class="toast hide"></div>
+<script src="/static/passkey.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

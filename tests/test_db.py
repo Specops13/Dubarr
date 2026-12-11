@@ -12,7 +12,7 @@ from dubarr import db
 
 EXPECTED_TABLES = {
     "settings", "users", "sessions", "login_attempts", "series", "episodes",
-    "finds", "runs", "activity", "sonarr_changes", "schema_version",
+    "finds", "runs", "activity", "sonarr_changes", "schema_version", "passkeys",
 }
 
 

@@ -1,26 +1,97 @@
-"""HTTP routes and handlers.
+"""HTTP routes and handlers: sign-in, account, static files and the JSON API.
 
-Phase 1 serves only ``/healthz``; the JSON API and UI arrive in later phases.
+Every page and ``/api/*`` route needs a signed-in session except ``/login``,
+``/healthz``, the passkey sign-in endpoints and static assets. Every
+state-changing request must come from the app's own origin.
 """
 
 from __future__ import annotations
 
+import base64
+import html
+import ipaddress
+import json
 import logging
+import os
+import re
+import secrets
+import sqlite3
+import time
+import traceback
+import urllib.parse
+from dataclasses import dataclass, field
 from http import HTTPStatus
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any
+from typing import Any, Callable
+
+from dubarr import auth, db, qr, webauthn
+from dubarr.crypto import SecretBox
 
 log = logging.getLogger("dubarr.web")
 
-# R-87: sent on every response.
+STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
+CONTENT_TYPES = {
+    ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml",
+    ".png": "image/png", ".ico": "image/x-icon",
+}
+MAX_BODY = 256_000
+
+# Sent on every response. The CSP is the spec's plus a few stricter extras.
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
-        "default-src 'self'; img-src 'self' data: https:; "
-        "object-src 'none'; frame-ancestors 'none'"
+        "default-src 'self'; img-src 'self' data: https:; object-src 'none'; "
+        "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
     ),
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "same-origin",
+    "X-Frame-Options": "DENY",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
 }
+
+# Sign-in page messages, chosen by a short code in the URL (never free text).
+LOGIN_MESSAGES = {
+    "": "Sign in to continue.",
+    "bad": "Wrong username or password.",
+    "code": "That code didn't work. Wait for the next one and try again.",
+    "expired": "That took too long. Sign in again.",
+    "locked": "Too many attempts. Try again in {m} min.",
+    "out": "You're signed out.",
+    "2fa": "Enter the 6-digit code from your authenticator app.",
+}
+
+
+@dataclass
+class WebContext:
+    """Everything the handlers need, built once by app.create_app."""
+
+    database: db.Database
+    settings: db.Settings
+    box: SecretBox
+    login_enabled: bool = True
+    trusted: list[auth.Network] = field(default_factory=list)
+    public_url: str = ""
+    limiter: auth.Limiter = field(default_factory=auth.Limiter)
+    totp_setup: auth.PendingStore = field(default_factory=lambda: auth.PendingStore(600))
+    challenges: auth.PendingStore = field(default_factory=lambda: auth.PendingStore(300))
+    static_files: dict[str, bytes] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not self.static_files:
+            self.static_files = load_static(STATIC_DIR)
+
+
+def load_static(folder: str) -> dict[str, bytes]:
+    """Read every file in the static folder once at startup."""
+    files: dict[str, bytes] = {}
+    for name in sorted(os.listdir(folder)):
+        path = os.path.join(folder, name)
+        if os.path.isfile(path) and os.path.splitext(name)[1] in CONTENT_TYPES:
+            with open(path, "rb") as fh:
+                files[name] = fh.read()
+    return files
 
 
 class DubarrServer(ThreadingHTTPServer):
@@ -34,45 +105,167 @@ class DubarrServer(ThreadingHTTPServer):
         self.context = context
 
 
+class HttpError(Exception):
+    """Raise inside a handler to send a JSON error with a status code."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+@dataclass
+class Session:
+    """The signed-in user for this request."""
+
+    id: int            # 0 when LOGIN_ENABLED is false
+    user_id: int
+    username: str
+
+
+Route = Callable[["Handler", re.Match[str], dict[str, Any]], Any]
+
+
 class Handler(BaseHTTPRequestHandler):
     """Request handler; routes by method and path."""
 
     server: DubarrServer
     server_version = "Dubarr"
     sys_version = ""
+    protocol_version = "HTTP/1.1"
 
-    # --- dispatch -------------------------------------------------------
+    # ================================================================ plumbing
 
-    def do_GET(self) -> None:  # noqa: N802 (stdlib naming)
-        """Handle GET requests."""
-        path = self.path.split("?", 1)[0]
-        if path == "/healthz":
-            self.send_text(HTTPStatus.OK, "ok")
-            return
-        self.send_text(HTTPStatus.NOT_FOUND, "not found")
+    @property
+    def ctx(self) -> WebContext:
+        """The shared web context."""
+        return self.server.context.web
 
-    def do_HEAD(self) -> None:  # noqa: N802
-        """Handle HEAD like GET without a body."""
-        self._head_only = True
-        self.do_GET()
+    @property
+    def conn(self) -> sqlite3.Connection:
+        """This thread's database connection."""
+        return self.ctx.database.conn()
 
-    def _not_allowed(self) -> None:
-        self.send_text(HTTPStatus.METHOD_NOT_ALLOWED, "method not allowed")
+    def client_ip(self) -> str:
+        """Real client IP, honouring X-Forwarded-For only from trusted proxies."""
+        return auth.client_ip(self.client_address[0], self.headers.get("X-Forwarded-For"),
+                              self.ctx.trusted)
 
-    do_POST = do_PUT = do_DELETE = _not_allowed  # noqa: N815
+    def from_trusted_proxy(self) -> bool:
+        """True when the direct peer is in TRUSTED_PROXIES."""
+        return auth.is_trusted(self.client_address[0], self.ctx.trusted)
 
-    # --- responses ------------------------------------------------------
+    def is_https(self) -> bool:
+        """True when the browser reached us over HTTPS (through a trusted proxy)."""
+        return (self.from_trusted_proxy()
+                and self.headers.get("X-Forwarded-Proto", "").lower() == "https")
 
-    def send_text(self, status: int, text: str) -> None:
-        """Send a plain-text response with the security headers."""
-        body = text.encode("utf-8")
+    def request_host(self) -> str:
+        """The host the browser used, as Host or (from a trusted proxy) X-Forwarded-Host."""
+        host = self.headers.get("Host", "")
+        forwarded = self.headers.get("X-Forwarded-Host")
+        if forwarded and self.from_trusted_proxy():
+            host = forwarded.split(",")[0].strip()
+        return host.lower()
+
+    def cookie_name(self, pending: bool = False) -> str:
+        """Cookie name; ``__Host-`` prefixed over HTTPS."""
+        base = "dubarr_pending" if pending else "dubarr_session"
+        return ("__Host-" + base) if self.is_https() else base
+
+    def read_cookie(self, pending: bool = False) -> str:
+        """Value of the session (or pending 2FA) cookie, or empty."""
+        try:
+            jar = SimpleCookie(self.headers.get("Cookie", ""))
+        except CookieError:
+            return ""
+        name = self.cookie_name(pending)
+        return jar[name].value if name in jar else ""
+
+    def make_cookie(self, token: str, max_age: int, pending: bool = False) -> str:
+        """A Set-Cookie value: HttpOnly, SameSite=Strict, Secure over HTTPS."""
+        value = (f"{self.cookie_name(pending)}={token}; Path=/; Max-Age={max_age}; "
+                 "HttpOnly; SameSite=Strict")
+        return value + ("; Secure" if self.is_https() else "")
+
+    def same_origin(self) -> bool:
+        """CSRF check: Origin (or Referer) must match the host the browser used."""
+        source = self.headers.get("Origin") or self.headers.get("Referer")
+        if not source or source == "null":
+            return False
+        netloc = urllib.parse.urlparse(source).netloc.lower()
+        return bool(netloc) and netloc == self.request_host()
+
+    def _load_body(self) -> None:
+        """Read the whole body before routing, so an early reply never leaves
+        unread bytes on a kept-alive connection. Oversized bodies close it."""
+        self._body = b""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            self.close_connection = True
+            raise HttpError(400, "Bad Content-Length") from None
+        if length < 0 or length > MAX_BODY:
+            self.close_connection = True
+            raise HttpError(413, "Request too large")
+        if length:
+            self._body = self.rfile.read(length)
+
+    def read_body(self) -> bytes:
+        """The request body (already read by the dispatcher)."""
+        return getattr(self, "_body", b"")
+
+    def read_json(self) -> dict[str, Any]:
+        """Parse a JSON object body; the Content-Type must be JSON."""
+        ctype = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            raise HttpError(415, "Send JSON (Content-Type: application/json)")
+        raw = self.read_body()
+        try:
+            data = json.loads(raw.decode("utf-8")) if raw else {}
+        except (UnicodeDecodeError, ValueError):
+            raise HttpError(400, "Body is not valid JSON") from None
+        if not isinstance(data, dict):
+            raise HttpError(400, "Body must be a JSON object")
+        return data
+
+    def read_form(self) -> dict[str, str]:
+        """Parse a urlencoded form body."""
+        raw = self.read_body().decode("utf-8", errors="replace")
+        return dict(urllib.parse.parse_qsl(raw, max_num_fields=20))
+
+    def send(self, status: int, body: bytes, ctype: str,
+             headers: dict[str, str | list[str]] | None = None) -> None:
+        """Send a complete response with the security headers."""
         self.send_response(status)
-        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if self.is_https():
+            self.send_header("Strict-Transport-Security", "max-age=31536000")
+        for name, value in (headers or {}).items():
+            for v in (value if isinstance(value, list) else [value]):
+                self.send_header(name, v)
         self.end_headers()
-        if not getattr(self, "_head_only", False):
+        if self.command != "HEAD":
             self.wfile.write(body)
+
+    def send_text(self, status: int, text: str) -> None:
+        """Send plain text."""
+        self.send(status, text.encode("utf-8"), "text/plain; charset=utf-8")
+
+    def send_json(self, status: int, obj: Any,
+                  headers: dict[str, str | list[str]] | None = None) -> None:
+        """Send a JSON value."""
+        body = json.dumps(obj, separators=(",", ":")).encode("utf-8")
+        self.send(status, body, "application/json", headers)
+
+    def redirect(self, location: str, cookies: list[str] | None = None) -> None:
+        """303 See Other, optionally setting cookies."""
+        headers: dict[str, str | list[str]] = {"Location": location}
+        if cookies:
+            headers["Set-Cookie"] = cookies
+        self.send(HTTPStatus.SEE_OTHER, b"", "text/plain; charset=utf-8", headers)
 
     def end_headers(self) -> None:
         """Add the security headers to every response before ending them."""
@@ -81,5 +274,531 @@ class Handler(BaseHTTPRequestHandler):
         super().end_headers()
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
-        """Route access logs to the logging module (debug level)."""
-        log.debug("%s %s", self.address_string(), format % args)
+        """Route access logs to the logging module (debug level), without query strings."""
+        log.debug("%s %s", self.client_ip(), (format % args).split("?", 1)[0])
+
+    def security(self, message: str) -> None:
+        """Write a security event to Activity."""
+        db.log_activity(self.conn, "security", message)
+
+    # ================================================================ sessions
+
+    def session(self) -> Session | None:
+        """The signed-in session, or None. With login turned off, always the admin."""
+        if not self.ctx.login_enabled:
+            user = auth.first_user(self.conn)
+            return Session(0, user["id"], user["username"]) if user else None
+        row = auth.get_session(self.conn, self.read_cookie())
+        return Session(row["id"], row["user_id"], row["username"]) if row else None
+
+    def require_session(self) -> Session:
+        """The session, or raise 401."""
+        sess = self.session()
+        if sess is None:
+            raise HttpError(401, "Sign in required")
+        return sess
+
+    def start_session(self, user: sqlite3.Row, how: str) -> list[str]:
+        """Finish a sign-in: new session, security log, cookies to set."""
+        ip = self.client_ip()
+        self.ctx.limiter.success(ip)
+        auth.record_attempt(self.conn, ip, True)
+        auth.prune_sessions(self.conn)
+        token = auth.create_session(self.conn, user["id"], ip, self.headers.get("User-Agent", ""))
+        self.security(f"{user['username']} signed in {how} from {ip}")
+        max_age = int(auth.ABSOLUTE_LIMIT.total_seconds())
+        return [self.make_cookie(token, max_age), self.make_cookie("", 0, pending=True)]
+
+    def failed_sign_in(self, what: str) -> None:
+        """Count a failure toward the lockout and log it (and any new lockout)."""
+        ip = self.client_ip()
+        locked = self.ctx.limiter.fail(ip)
+        auth.record_attempt(self.conn, ip, False)
+        self.security(f"Failed sign-in ({what}) from {ip}")
+        if locked:
+            self.security(f"Locked out {ip} for {int(locked // 60)} min after repeated failures")
+
+    def brake(self) -> None:
+        """Slow every attempt while the global brake is on."""
+        if self.ctx.limiter.braking():
+            time.sleep(self.ctx.limiter.brake_delay)
+
+    # ================================================================ dispatch
+
+    def do_GET(self) -> None:  # noqa: N802 (stdlib naming)
+        """Handle GET requests."""
+        self._dispatch("GET")
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        """Handle HEAD like GET without a body."""
+        self._dispatch("GET")
+
+    def do_POST(self) -> None:  # noqa: N802
+        """Handle POST requests."""
+        self._dispatch("POST")
+
+    def do_PUT(self) -> None:  # noqa: N802
+        """Handle PUT requests."""
+        self._dispatch("PUT")
+
+    def do_DELETE(self) -> None:  # noqa: N802
+        """Handle DELETE requests."""
+        self._dispatch("DELETE")
+
+    def _dispatch(self, method: str) -> None:
+        path = urllib.parse.urlsplit(self.path).path
+        is_api = path.startswith("/api/")
+        try:
+            self._load_body()
+            if method != "GET" and not self.same_origin():
+                self.security(f"Blocked a cross-site {method} to {path[:60]} from {self.client_ip()}")
+                raise HttpError(403, "Cross-site request blocked")
+            for route_method, pattern, func, public in ROUTES:
+                if route_method != method:
+                    continue
+                match = pattern.fullmatch(path)
+                if match:
+                    query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
+                    if not public and self.session() is None:
+                        if is_api:
+                            raise HttpError(401, "Sign in required")
+                        return self.redirect("/login")
+                    result = func(self, match, query)
+                    if result is not None:
+                        self.send_json(200, result)
+                    return
+            if any(p.fullmatch(path) for _, p, _, _ in ROUTES):
+                raise HttpError(405, "Method not allowed")
+            raise HttpError(404, "Not found")
+        except HttpError as err:
+            if is_api or method != "GET":
+                self.send_json(err.status, {"error": err.message})
+            else:
+                self.send_text(err.status, err.message)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception:  # noqa: BLE001
+            log.error("error handling %s %s:\n%s", method, path, traceback.format_exc())
+            self.send_json(500, {"error": "Internal error (details in the container log)"})
+
+    # ================================================================ public pages
+
+    def get_healthz(self, _m: re.Match[str], _q: dict[str, str]) -> None:
+        """Liveness check: no login, no Sonarr call."""
+        self.send_text(200, "ok")
+
+    def get_static(self, m: re.Match[str], _q: dict[str, str]) -> None:
+        """Serve a file from dubarr/static (only names read at startup)."""
+        name = m.group(1)
+        body = self.ctx.static_files.get(name)
+        if body is None or name in ("index.html", "login.html"):
+            raise HttpError(404, "Not found")
+        self.send(200, body, CONTENT_TYPES[os.path.splitext(name)[1]])
+
+    def get_favicon(self, _m: re.Match[str], _q: dict[str, str]) -> None:
+        """The tab icon."""
+        self.send(200, self.ctx.static_files["favicon.svg"], CONTENT_TYPES[".svg"])
+
+    def login_page(self, step2: bool, code: str, minutes: int = 0) -> None:
+        """Render the sign-in page (password step or 2FA code step)."""
+        msg = LOGIN_MESSAGES.get(code, LOGIN_MESSAGES[""]).format(m=max(minutes, 1))
+        if step2 and code == "":
+            msg = LOGIN_MESSAGES["2fa"]
+        page = self.ctx.static_files["login.html"].decode("utf-8")
+        page = (page.replace("__MSG__", html.escape(msg))
+                    .replace("__ERR__", "err" if code in ("bad", "code", "expired", "locked") else "")
+                    .replace("__STEP1__", "hide" if step2 else "")
+                    .replace("__STEP2__", "" if step2 else "hide"))
+        self.send(200, page.encode("utf-8"), CONTENT_TYPES[".html"])
+
+    def get_login(self, _m: re.Match[str], q: dict[str, str]) -> None:
+        """Sign-in page; goes home when already signed in."""
+        if self.session() is not None:
+            return self.redirect("/")
+        self.login_page(False, q.get("e", ""), _int(q.get("m")))
+
+    def get_login_2fa(self, _m: re.Match[str], q: dict[str, str]) -> None:
+        """The 2FA code step; needs the pending cookie from the password step."""
+        if not auth.get_session(self.conn, self.read_cookie(pending=True),
+                                step=auth.STEP_PENDING_2FA):
+            return self.redirect("/login?e=expired")
+        self.login_page(True, q.get("e", ""), _int(q.get("m")))
+
+    def post_login(self, _m: re.Match[str], _q: dict[str, str]) -> None:
+        """Password step of sign-in."""
+        if not self.ctx.login_enabled:
+            return self.redirect("/")
+        form = self.read_form()
+        ip = self.client_ip()
+        wait = self.ctx.limiter.locked_for(ip)
+        if wait:
+            return self.redirect(f"/login?e=locked&m={int(wait // 60) + 1}")
+        self.brake()
+        name = form.get("username", "").strip()[:40]
+        password = form.get("password", "")[:auth.MAX_PASSWORD_LEN]
+        user = auth.get_user_by_name(self.conn, name) if name else None
+        ok, rehash = auth.verify_password(password, user["pw_hash"] if user else None)
+        if not user or not ok:
+            self.failed_sign_in(f"password for '{name}'")
+            return self.redirect("/login?e=bad")
+        if rehash:
+            auth.set_password_hash_only(self.conn, user["id"], password)
+        if user["totp_secret_enc"]:
+            token = auth.create_session(self.conn, user["id"], ip,
+                                        self.headers.get("User-Agent", ""),
+                                        step=auth.STEP_PENDING_2FA)
+            max_age = int(auth.PENDING_LIMIT.total_seconds())
+            return self.redirect("/login/2fa", [self.make_cookie(token, max_age, pending=True)])
+        self.redirect("/", self.start_session(user, "with a password"))
+
+    def post_login_2fa(self, _m: re.Match[str], _q: dict[str, str]) -> None:
+        """2FA code step of sign-in."""
+        form = self.read_form()
+        ip = self.client_ip()
+        wait = self.ctx.limiter.locked_for(ip)
+        if wait:
+            return self.redirect(f"/login/2fa?e=locked&m={int(wait // 60) + 1}")
+        self.brake()
+        pending_token = self.read_cookie(pending=True)
+        pend = auth.get_session(self.conn, pending_token, step=auth.STEP_PENDING_2FA)
+        if not pend:
+            return self.redirect("/login?e=expired")
+        user = auth.get_user(self.conn, pend["user_id"])
+        secret = self._totp_secret(user)
+        step = auth.totp_check(secret, form.get("code"), int(user["totp_last_step"] or 0))
+        if not step:
+            self.failed_sign_in(f"2FA code for '{user['username']}'")
+            return self.redirect("/login/2fa?e=code")
+        self.conn.execute("UPDATE users SET totp_last_step = ? WHERE id = ?", (step, user["id"]))
+        auth.delete_session(self.conn, pending_token)
+        self.redirect("/", self.start_session(user, "with a password and 2FA code"))
+
+    def post_logout(self, _m: re.Match[str], _q: dict[str, str]) -> None:
+        """Sign out this session."""
+        sess = self.session()
+        auth.delete_session(self.conn, self.read_cookie())
+        if sess and sess.id:
+            self.security(f"{sess.username} signed out from {self.client_ip()}")
+        self.redirect("/login?e=out", [self.make_cookie("", 0)])
+
+    # ================================================================ passkey sign-in
+
+    def passkey_site(self) -> tuple[str, str]:
+        """(origin, rp_id) for passkeys; raises a clear error where browsers refuse them."""
+        if self.ctx.public_url:
+            parts = urllib.parse.urlsplit(self.ctx.public_url)
+            origin, host = f"{parts.scheme}://{parts.netloc}".lower(), (parts.hostname or "")
+            scheme = parts.scheme
+        else:
+            scheme = "https" if self.is_https() else "http"
+            netloc = self.request_host()
+            origin, host = f"{scheme}://{netloc}", (urllib.parse.urlsplit("//" + netloc).hostname or "")
+        if not host or _is_ip(host):
+            raise HttpError(400, "Passkeys need a host name, not an IP address. "
+                                 "Open Dubarr through its HTTPS name (for example via Caddy).")
+        if scheme != "https" and host != "localhost" and not host.endswith(".localhost"):
+            raise HttpError(400, "Passkeys only work over HTTPS. Open Dubarr through its "
+                                 "HTTPS address (for example via Caddy).")
+        return origin, host
+
+    def post_passkey_login_options(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Start a username-less passkey sign-in."""
+        if not self.ctx.login_enabled:
+            raise HttpError(400, "Sign-in is turned off (LOGIN_ENABLED=false)")
+        self.read_json()
+        wait = self.ctx.limiter.locked_for(self.client_ip())
+        if wait:
+            raise HttpError(429, f"Too many attempts. Try again in {int(wait // 60) + 1} min.")
+        origin, rp_id = self.passkey_site()
+        challenge = webauthn.b64url(secrets.token_bytes(32))
+        self.ctx.challenges.put(challenge, {"kind": "login", "origin": origin, "rp_id": rp_id})
+        return {"publicKey": webauthn.authentication_options(rp_id, challenge)}
+
+    def post_passkey_login(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Finish a passkey sign-in and start a session."""
+        if not self.ctx.login_enabled:
+            raise HttpError(400, "Sign-in is turned off (LOGIN_ENABLED=false)")
+        data = self.read_json()
+        ip = self.client_ip()
+        wait = self.ctx.limiter.locked_for(ip)
+        if wait:
+            raise HttpError(429, f"Too many attempts. Try again in {int(wait // 60) + 1} min.")
+        self.brake()
+        cred = data.get("credential")
+        try:
+            challenge = webauthn.challenge_of(cred)
+            pending = self.ctx.challenges.pop(challenge)
+            if not isinstance(pending, dict) or pending.get("kind") != "login":
+                raise webauthn.WebAuthnError("This sign-in request expired. Try again.")
+            key = auth.get_passkey(self.conn, str(cred.get("id", ""))[:1400])
+            if key is None:
+                raise webauthn.WebAuthnError("Dubarr doesn't know this passkey. "
+                                             "It may have been removed.")
+            handle = cred["response"].get("userHandle")
+            user = auth.get_user(self.conn, key["user_id"])
+            owner = auth.user_by_handle(self.conn, webauthn.b64url_decode(handle)) if handle else user
+            if owner is None or owner["id"] != user["id"]:
+                raise webauthn.WebAuthnError("Passkey does not belong to this account")
+            if key["rp_id"] != pending["rp_id"]:
+                raise webauthn.WebAuthnError("This passkey was made for a different address")
+            count = webauthn.verify_authentication(cred, challenge, pending["origin"],
+                                                   pending["rp_id"], key["public_key"],
+                                                   key["sign_count"])
+        except webauthn.WebAuthnError as err:
+            self.failed_sign_in(f"passkey: {err}")
+            raise HttpError(400, str(err)) from None
+        auth.touch_passkey(self.conn, key["id"], count)
+        cookies = self.start_session(user, f"with passkey '{key['name']}'")
+        self.send_json(200, {"ok": True, "redirect": "/"}, {"Set-Cookie": cookies})
+        return None
+
+    # ================================================================ app shell
+
+    def get_index(self, _m: re.Match[str], _q: dict[str, str]) -> None:
+        """The single-page app."""
+        self.send(200, self.ctx.static_files["index.html"], CONTENT_TYPES[".html"])
+
+    def get_me(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Who is signed in, and account flags for the UI."""
+        sess = self.require_session()
+        user = auth.get_user(self.conn, sess.user_id)
+        return {
+            "username": user["username"],
+            "must_change_password": bool(user["must_change_pw"]),
+            "totp_enabled": bool(user["totp_secret_enc"]),
+            "passkeys": len(auth.list_passkeys(self.conn, user["id"])),
+            "login_enabled": self.ctx.login_enabled,
+        }
+
+    # ================================================================ account
+
+    def _current_user(self) -> tuple[Session, sqlite3.Row]:
+        sess = self.require_session()
+        return sess, auth.get_user(self.conn, sess.user_id)
+
+    def _check_password(self, user: sqlite3.Row, password: object, what: str) -> None:
+        ip = self.client_ip()
+        wait = self.ctx.limiter.locked_for(ip)
+        if wait:
+            raise HttpError(429, f"Too many attempts. Try again in {int(wait // 60) + 1} min.")
+        ok, _ = auth.verify_password(str(password or "")[:auth.MAX_PASSWORD_LEN], user["pw_hash"])
+        if not ok:
+            self.failed_sign_in(f"password check to {what}")
+            raise HttpError(400, "Current password is wrong")
+
+    def _totp_secret(self, user: sqlite3.Row) -> str:
+        if not user["totp_secret_enc"]:
+            return ""
+        try:
+            return self.ctx.box.decrypt(user["totp_secret_enc"])
+        except ValueError:
+            log.warning("could not decrypt the 2FA secret (did DUBARR_SECRET_KEY change?)")
+            return ""
+
+    def post_password(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Change the password; signs out every other session."""
+        sess, user = self._current_user()
+        data = self.read_json()
+        current, new = str(data.get("current", "")), str(data.get("new", ""))
+        self._check_password(user, current, "change the password")
+        problem = auth.password_problem(new, current)
+        if problem:
+            raise HttpError(400, problem)
+        auth.set_password(self.conn, user["id"], new)
+        others = auth.revoke_other_sessions(self.conn, user["id"], sess.id)
+        self.security(f"Password changed for {user['username']} from {self.client_ip()}; "
+                      f"signed out {others} other session(s)")
+        return {"message": "Password changed"}
+
+    def post_totp_setup(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Start 2FA setup: returns a QR code and the secret to type by hand."""
+        sess, user = self._current_user()
+        data = self.read_json()
+        if user["totp_secret_enc"]:
+            raise HttpError(409, "Two-factor is already on")
+        self._check_password(user, data.get("password"), "set up 2FA")
+        secret = auth.new_totp_secret()
+        self.ctx.totp_setup.put(f"{sess.id}:{user['id']}", secret)
+        svg = qr.qr_svg(auth.otpauth_uri(secret, user["username"]))
+        return {"secret": auth.group_secret(secret),
+                "qr": "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()}
+
+    def post_totp_enable(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Confirm 2FA setup with a code from the app."""
+        sess, user = self._current_user()
+        data = self.read_json()
+        key = f"{sess.id}:{user['id']}"
+        secret = self.ctx.totp_setup.peek(key)
+        if not isinstance(secret, str):
+            raise HttpError(400, "Setup expired. Start again.")
+        step = auth.totp_check(secret, data.get("code"))
+        if not step:
+            raise HttpError(400, "That code doesn't match. Check the time on your phone "
+                                 "and try the next code.")
+        self.ctx.totp_setup.pop(key)
+        self.conn.execute("UPDATE users SET totp_secret_enc = ?, totp_last_step = ? WHERE id = ?",
+                          (self.ctx.box.encrypt(secret), step, user["id"]))
+        self.security(f"Two-factor turned on for {user['username']} from {self.client_ip()}")
+        return {"message": "Two-factor sign-in is on"}
+
+    def post_totp_disable(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Turn 2FA off; needs the password and a current code."""
+        _sess, user = self._current_user()
+        data = self.read_json()
+        if not user["totp_secret_enc"]:
+            raise HttpError(409, "Two-factor is already off")
+        self._check_password(user, data.get("password"), "turn off 2FA")
+        step = auth.totp_check(self._totp_secret(user), data.get("code"),
+                               int(user["totp_last_step"] or 0))
+        if not step:
+            self.failed_sign_in("2FA code to turn off 2FA")
+            raise HttpError(400, "That code doesn't match")
+        self.conn.execute("UPDATE users SET totp_secret_enc = NULL, totp_last_step = ? "
+                          "WHERE id = ?", (step, user["id"]))
+        self.security(f"Two-factor turned off for {user['username']} from {self.client_ip()}")
+        return {"message": "Two-factor sign-in is off"}
+
+    def get_sessions(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Signed-in sessions of this user."""
+        sess, user = self._current_user()
+        return {"sessions": [
+            {"id": r["id"], "current": r["id"] == sess.id, "created_at": r["created_at"],
+             "last_seen_at": r["last_seen_at"], "ip": r["ip"], "user_agent": r["user_agent"]}
+            for r in auth.list_sessions(self.conn, user["id"])]}
+
+    def post_revoke_others(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Sign out every other session."""
+        sess, user = self._current_user()
+        self.read_json()
+        n = auth.revoke_other_sessions(self.conn, user["id"], sess.id)
+        self.security(f"{user['username']} signed out {n} other session(s) from {self.client_ip()}")
+        return {"message": f"Signed out {n} other session{'s' if n != 1 else ''}"}
+
+    # ================================================================ passkey management
+
+    def get_passkeys(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """This user's passkeys."""
+        _sess, user = self._current_user()
+        return {"passkeys": [
+            {"id": r["id"], "name": r["name"], "created_at": r["created_at"],
+             "last_used_at": r["last_used_at"], "synced": bool(r["backed_up"]),
+             "site": r["rp_id"]}
+            for r in auth.list_passkeys(self.conn, user["id"])]}
+
+    def post_passkey_options(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Start adding a passkey; needs the current password."""
+        sess, user = self._current_user()
+        data = self.read_json()
+        origin, rp_id = self.passkey_site()
+        name = str(data.get("name", "")).strip()[:60] or "Passkey"
+        existing = auth.list_passkeys(self.conn, user["id"])
+        if len(existing) >= auth.MAX_PASSKEYS:
+            raise HttpError(400, f"You already have {auth.MAX_PASSKEYS} passkeys. Remove one first.")
+        self._check_password(user, data.get("password"), "add a passkey")
+        challenge = webauthn.b64url(secrets.token_bytes(32))
+        self.ctx.challenges.put(challenge, {"kind": "register", "origin": origin, "rp_id": rp_id,
+                                            "user_id": user["id"], "session_id": sess.id,
+                                            "name": name})
+        handle = auth.user_handle(self.conn, user["id"])
+        return {"publicKey": webauthn.registration_options(
+            rp_id, handle, user["username"], challenge,
+            [r["credential_id"] for r in existing])}
+
+    def post_passkey_register(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Finish adding a passkey."""
+        sess, user = self._current_user()
+        data = self.read_json()
+        cred = data.get("credential")
+        try:
+            challenge = webauthn.challenge_of(cred)
+            pending = self.ctx.challenges.pop(challenge)
+            if (not isinstance(pending, dict) or pending.get("kind") != "register"
+                    or pending.get("user_id") != user["id"]
+                    or pending.get("session_id") != sess.id):
+                raise webauthn.WebAuthnError("This request expired. Start again.")
+            new = webauthn.verify_registration(cred, challenge, pending["origin"], pending["rp_id"])
+        except webauthn.WebAuthnError as err:
+            raise HttpError(400, str(err)) from None
+        if auth.get_passkey(self.conn, new.credential_id):
+            raise HttpError(409, "That passkey is already registered")
+        auth.add_passkey(self.conn, user["id"], pending["name"], pending["rp_id"],
+                         new.credential_id, new.public_key, new.alg, new.sign_count,
+                         new.transports, new.backed_up)
+        self.security(f"Passkey '{pending['name']}' added for {user['username']} "
+                      f"from {self.client_ip()}")
+        return {"message": f"Passkey '{pending['name']}' added"}
+
+    def post_passkey_delete(self, m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Remove one passkey."""
+        _sess, user = self._current_user()
+        self.read_json()
+        row = auth.delete_passkey(self.conn, user["id"], int(m.group(1)))
+        if row is None:
+            raise HttpError(404, "No such passkey")
+        self.security(f"Passkey '{row['name']}' removed for {user['username']} "
+                      f"from {self.client_ip()}")
+        return {"message": f"Passkey '{row['name']}' removed"}
+
+    # ================================================================ activity
+
+    def get_activity(self, _m: re.Match[str], q: dict[str, str]) -> Any:
+        """Recent Activity rows, optionally of one kind."""
+        self.require_session()
+        limit = min(max(_int(q.get("limit"), 100), 1), 500)
+        kind = q.get("kind", "")
+        if kind and kind not in db.ACTIVITY_KINDS:
+            raise HttpError(400, "Unknown activity kind")
+        sql = "SELECT id, ts, kind, message, series_id, episode_id FROM activity"
+        args: list[Any] = []
+        if kind:
+            sql += " WHERE kind = ?"
+            args.append(kind)
+        rows = self.conn.execute(sql + " ORDER BY id DESC LIMIT ?", (*args, limit)).fetchall()
+        return {"activity": [dict(r) for r in rows]}
+
+
+def _is_ip(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host.strip("[]"))
+        return True
+    except ValueError:
+        return False
+
+
+def _int(value: object, default: int = 0) -> int:
+    try:
+        return int(str(value))
+    except (TypeError, ValueError):
+        return default
+
+
+def _r(pattern: str) -> re.Pattern[str]:
+    return re.compile(pattern)
+
+
+# (method, path regex, handler, public?)
+ROUTES: list[tuple[str, re.Pattern[str], Route, bool]] = [
+    ("GET", _r(r"/healthz"), Handler.get_healthz, True),
+    ("GET", _r(r"/favicon\.(?:svg|ico)"), Handler.get_favicon, True),
+    ("GET", _r(r"/static/([A-Za-z0-9_.-]+)"), Handler.get_static, True),
+    ("GET", _r(r"/login"), Handler.get_login, True),
+    ("POST", _r(r"/login"), Handler.post_login, True),
+    ("GET", _r(r"/login/2fa"), Handler.get_login_2fa, True),
+    ("POST", _r(r"/login/2fa"), Handler.post_login_2fa, True),
+    ("POST", _r(r"/logout"), Handler.post_logout, True),
+    ("POST", _r(r"/api/passkey/login/options"), Handler.post_passkey_login_options, True),
+    ("POST", _r(r"/api/passkey/login"), Handler.post_passkey_login, True),
+    ("GET", _r(r"/"), Handler.get_index, False),
+    ("GET", _r(r"/api/me"), Handler.get_me, False),
+    ("POST", _r(r"/api/account/password"), Handler.post_password, False),
+    ("POST", _r(r"/api/account/totp/setup"), Handler.post_totp_setup, False),
+    ("POST", _r(r"/api/account/totp/enable"), Handler.post_totp_enable, False),
+    ("POST", _r(r"/api/account/totp/disable"), Handler.post_totp_disable, False),
+    ("GET", _r(r"/api/account/sessions"), Handler.get_sessions, False),
+    ("POST", _r(r"/api/account/sessions/revoke-others"), Handler.post_revoke_others, False),
+    ("GET", _r(r"/api/account/passkeys"), Handler.get_passkeys, False),
+    ("POST", _r(r"/api/account/passkeys/options"), Handler.post_passkey_options, False),
+    ("POST", _r(r"/api/account/passkeys"), Handler.post_passkey_register, False),
+    ("POST", _r(r"/api/account/passkeys/(\d+)/delete"), Handler.post_passkey_delete, False),
+    ("GET", _r(r"/api/activity"), Handler.get_activity, False),
+]

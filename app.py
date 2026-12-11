@@ -12,8 +12,9 @@ import time
 from dataclasses import dataclass, field
 from typing import Mapping
 
-from dubarr import __version__, db
-from dubarr.web import DubarrServer
+from dubarr import __version__, auth, db
+from dubarr.crypto import SecretBox, load_master_key
+from dubarr.web import DubarrServer, WebContext
 
 log = logging.getLogger("dubarr")
 
@@ -83,37 +84,53 @@ class AppContext:
     """Shared state handed to the HTTP handlers and the scheduler."""
 
     config: Config
-    conn: sqlite3.Connection
+    database: db.Database
     settings: db.Settings
+    box: SecretBox
+    web: WebContext
     stop: threading.Event = field(default_factory=threading.Event)
 
+    @property
+    def conn(self) -> sqlite3.Connection:
+        """The calling thread's database connection."""
+        return self.database.conn()
 
-def init_database(config: Config) -> sqlite3.Connection:
+
+def init_database(config: Config) -> db.Database:
     """Create the data dir, open the database and apply migrations."""
     os.makedirs(config.data_dir, exist_ok=True)
-    conn = db.connect(config.db_path)
-    version = db.migrate(conn)
+    database = db.Database(config.db_path)
+    version = db.migrate(database.conn())
     log.info("database ready at %s (schema v%d)", config.db_path, version)
-    return conn
+    return database
 
 
 def seed_settings(config: Config, settings: db.Settings) -> None:
-    """Store first-start values from the environment when not already set.
-
-    The Sonarr API key is seeded once secret encryption exists (phase 2);
-    it is never stored in plain text.
-    """
+    """Store first-start values from the environment when not already set."""
     if config.sonarr_url and not settings.is_set("sonarr_url"):
         settings.set("sonarr_url", config.sonarr_url)
         log.info("seeded sonarr_url from environment")
+    if config.sonarr_api_key and not settings.is_set("sonarr_api_key"):
+        settings.set("sonarr_api_key", config.sonarr_api_key)
+        log.info("seeded sonarr_api_key from environment (stored encrypted)")
 
 
 def create_app(config: Config) -> tuple[DubarrServer, AppContext]:
     """Initialise everything and return a bound (not yet serving) server."""
-    conn = init_database(config)
-    settings = db.Settings(conn)
+    database = init_database(config)
+    box = SecretBox(load_master_key(config.data_dir, config.secret_key))
+    settings = db.Settings(database, encrypt=box.encrypt, decrypt=box.decrypt)
     seed_settings(config, settings)
-    context = AppContext(config=config, conn=conn, settings=settings)
+    auth.ensure_admin(database.conn(), config.web_user, config.web_password,
+                      config.force_password_reset)
+    if not config.login_enabled:
+        log.warning("LOGIN_ENABLED=false: Dubarr has no sign-in; only use this behind "
+                    "another login such as Authentik forward auth")
+    web = WebContext(database=database, settings=settings, box=box,
+                     login_enabled=config.login_enabled,
+                     trusted=auth.parse_trusted(config.trusted_proxies),
+                     public_url=config.public_url)
+    context = AppContext(config=config, database=database, settings=settings, box=box, web=web)
     server = DubarrServer((config.host, config.port), context)
     return server, context
 
@@ -147,7 +164,7 @@ def main() -> int:
         server.serve_forever(poll_interval=0.5)
     finally:
         server.server_close()
-        context.conn.close()
+        context.database.close()
     return 0
 
 

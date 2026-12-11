@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dubarr sign in</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div class="box">
+  <h1>Dub<span>arr</span></h1>
+  <p id="msg" class="help __ERR__">__MSG__</p>
+  <form id="step1" class="__STEP1__" method="post" action="/login">
+    <input name="username" placeholder="Username" autocomplete="username webauthn" autofocus required maxlength="40">
+    <input name="password" type="password" placeholder="Password" autocomplete="current-password" required maxlength="200">
+    <button type="submit">Sign in</button>
+    <div id="passkey-area" class="hide">
+      <div class="or">or</div>
+      <button type="button" id="passkey-btn" class="sec">Sign in with a passkey</button>
+    </div>
+  </form>
+  <form id="step2" class="__STEP2__" method="post" action="/login/2fa">
+    <input name="code" placeholder="6-digit code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required>
+    <button type="submit">Verify</button>
+    <a class="again" href="/login">Start over</a>
+  </form>
+</div>
+<script src="/static/passkey.js"></script>
+<script src="/static/login.js"></script>
+</body>
+</html>
