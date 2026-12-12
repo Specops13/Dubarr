@@ -137,6 +137,11 @@ class SonarrWebTests(ServerCase):
         r = c.api("GET", "/api/series?anime=1&q=clover")[1]
         self.assertEqual(([s["title"] for s in r["series"]], r["hidden_by_anime_filter"]), (["Black Clover"], 1))
         self.assertEqual(c.api("GET", "/api/series?anime=1&q=field")[1]["hidden_by_anime_filter"], 1)
+        # A watched series always shows, whatever Sonarr calls it.
+        c.api("POST", "/api/series/6/watch", {"watched": True})
+        r = c.api("GET", "/api/series?anime=1&q=field")[1]
+        self.assertEqual(([s["title"] for s in r["series"]], r["hidden_by_anime_filter"]), (["Clover Field"], 0))
+        c.api("POST", "/api/series/6/watch", {"watched": False})
         self.assertEqual(c.api("POST", "/api/series/1/watch", {"watched": True})[1]["message"],
                          "Watching Frieren: Beyond Journey's End")
         self.assertEqual(c.api("POST", "/api/series/1/watch", {"watched": "yes"})[0], 400)

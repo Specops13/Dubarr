@@ -970,8 +970,8 @@ class Handler(BaseHTTPRequestHandler):
             needle = q["q"][:100].replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             args.append(f"%{needle}%")
         # Anime: Sonarr's series type, or Japanese as the original language (many anime are
-        # left as "Standard" in Sonarr).
-        anime = " AND (series_type = 'anime' OR original_language = 'Japanese')"
+        # left as "Standard" in Sonarr). Series you watch always show.
+        anime = " AND (series_type = 'anime' OR original_language = 'Japanese' OR watched = 1)"
         order = " ORDER BY sort_title COLLATE NOCASE"
         sql = base + filters + (anime if q.get("anime") == "1" else "")
         rows = self.conn.execute(sql + order, args).fetchall()
@@ -979,7 +979,7 @@ class Handler(BaseHTTPRequestHandler):
         if q.get("anime") == "1":
             hidden = self.conn.execute(
                 f"SELECT COUNT(*) FROM ({base + filters}) WHERE NOT (series_type = 'anime' "
-                "OR original_language = 'Japanese')", args).fetchone()[0]
+                "OR original_language = 'Japanese' OR watched = 1)", args).fetchone()[0]
         return {"series": [dict(r) for r in rows], "warning": warning, "hidden_by_anime_filter": hidden}
 
     def post_series_watch(self, m: re.Match[str], _q: dict[str, str]) -> Any:

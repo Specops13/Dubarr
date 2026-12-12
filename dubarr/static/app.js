@@ -244,8 +244,14 @@
     }
   }
   $("series-q").addEventListener("input", () => { clearTimeout(seriesTimer); seriesTimer = setTimeout(() => loadSeries(false), 250); });
-  $("series-anime").addEventListener("change", () => loadSeries(false));
-  $("series-watched").addEventListener("change", () => loadSeries(false));
+  // Remember the filter ticks in this browser (storage can be unavailable; then use defaults).
+  for (const id of ["series-anime", "series-watched"]) {
+    try { const v = localStorage.getItem("dubarr." + id); if (v !== null) $(id).checked = v === "1"; } catch (e) { /* defaults */ }
+    $(id).addEventListener("change", () => {
+      try { localStorage.setItem("dubarr." + id, $(id).checked ? "1" : "0"); } catch (e) { /* not saved */ }
+      loadSeries(false);
+    });
+  }
   $("series-refresh").addEventListener("click", () => loadSeries(true));
 
   // ---------------------------------------------------------------- settings
