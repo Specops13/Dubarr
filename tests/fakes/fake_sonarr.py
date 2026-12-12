@@ -169,6 +169,8 @@ class _Handler(BaseHTTPRequestHandler):
                 return st["customformat_schema"]
             if route == "/language":
                 return st["languages"]
+            if route == "/tag":
+                return st.get("tags", [])
             if route == "/manualimport":
                 return st["manualimport"].get(q.get("downloadId", ""), [])
             if seg[0] == "command" and len(seg) == 2:

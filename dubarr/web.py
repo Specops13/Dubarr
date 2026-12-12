@@ -930,8 +930,8 @@ class Handler(BaseHTTPRequestHandler):
         if saved:
             shown = ", ".join(sorted(saved))
             db.log_activity(self.conn, "settings", f"{me.username} changed settings: {shown}")
-        if {"sonarr_url", "sonarr_api_key"} & set(saved):
-            self.ctx.settings.set_state("series_refreshed_at", 0)
+        if {"sonarr_url", "sonarr_api_key", "auto_watch_anime", "auto_watch_tags"} & set(saved):
+            self.ctx.settings.set_state("series_refreshed_at", 0)   # next series refresh applies them
         if {"check_interval_hours", "run_at_hour"} & set(saved) and self.ctx.engine is not None:
             self.ctx.engine.reschedule()
         return {"message": "Saved" if saved or reset else "Nothing to change",
@@ -993,7 +993,7 @@ class Handler(BaseHTTPRequestHandler):
                                   force=q.get("refresh") == "1" and self.require_session().is_admin)
         except SonarrError as err:
             warning = err.message
-        base = ("SELECT sonarr_id, title, year, series_type, original_language, poster_url, "
+        base = ("SELECT sonarr_id, title, year, series_type, original_language, poster_url, watch_locked, "
                 "monitored, episode_file_count, watched, last_checked_at, english_files, "
                 "missing_english_files, unknown_files FROM series WHERE removed_from_sonarr = 0")
         args: list[Any] = []

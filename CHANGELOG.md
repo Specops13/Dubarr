@@ -2,6 +2,16 @@
 
 Install once with the `dubarr-compose.yaml` from any release page. It follows the `latest` image, so to update you just redeploy (pull) the stack in Dockhand.
 
+## v0.8.0 - 2026-12-12
+
+- **Auto-watch** (Settings → Checks and rules, both off by default):
+  - **Watch all anime automatically:** ticks every anime in Sonarr (series type Anime, or Japanese original language), including shows you add to Sonarr later.
+  - **Watch series with these Sonarr tags:** ticks every series carrying one of the tag names you list (for example `dub`).
+  - A series you untick by hand stays unticked. Auto-watch never unticks anything. New auto-ticks are listed in Activity.
+- **Fix:** in Settings, the tick boxes under "Set score in profiles" sat far away from their labels.
+
+To update: redeploy the stack in Dockhand.
+
 ## v0.7.1 - 2026-12-12
 
 - **Fix: English releases named just "DUAL" were rejected.** Many WEB-DL anime releases (VARYG and others) say only `DUAL` in the title, for example `Show S02E01 1080p WEB-DL DUAL AAC2.0 H 264-VARYG`, and Sonarr often lists only Japanese for them. The built-in dub pattern now also recognises:

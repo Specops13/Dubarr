@@ -260,6 +260,10 @@ class SonarrClient:
         """GET /customformat/schema: templates for specifications."""
         return self._get("/customformat/schema") or []
 
+    def tags(self) -> list[dict[str, Any]]:
+        """GET /tag: tag ids and labels (for auto-watch by tag)."""
+        return self._get("/tag") or []
+
     def languages(self) -> list[dict[str, Any]]:
         """GET /language."""
         return self._get("/language") or []

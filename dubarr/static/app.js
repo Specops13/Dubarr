@@ -648,6 +648,8 @@
     ["max_searches_per_run", "int", "Most searches per check", "Keeps your indexers happy; the rest wait for the next check."],
     ["search_delay_seconds", "int", "Seconds between searches", ""],
     ["prefer_dual_audio", "bool", "Prefer dual audio", "Keeps the Japanese track as well as English."],
+    ["auto_watch_anime", "bool", "Watch all anime automatically", "Ticks every anime in Sonarr (series type Anime or Japanese original language), including new ones. Series you untick stay unticked."],
+    ["auto_watch_tags", "list", "Watch series with these Sonarr tags", "Comma separated tag names, e.g. dub. Series you untick stay unticked."],
     ["search_unknown", "bool", "Also search files with unknown audio", "Off: they're only listed on the series page."],
     ["skip_unmonitored", "bool", "Skip episodes Sonarr doesn't monitor", "Also skips whole series that are unmonitored in Sonarr."],
     ["allow_lower_quality", "bool", "Allow lower quality than the current file", ""],

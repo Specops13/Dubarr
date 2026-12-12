@@ -31,7 +31,7 @@ class RefreshTests(unittest.TestCase):
         return engine.refresh_series(self.conn, self.settings, self.client, force, clock=lambda: self.now)
 
     def test_import_and_fields(self) -> None:
-        self.assertEqual(self.refresh(), {"series": 4, "removed": 0})
+        self.assertEqual(self.refresh(), {"series": 4, "removed": 0, "auto_watched": 0})
         row = self.conn.execute("SELECT * FROM series WHERE sonarr_id = 1").fetchone()
         self.assertEqual((row["title"], row["series_type"], row["original_language"], row["year"],
                           row["episode_file_count"], row["watched"]),
@@ -55,7 +55,7 @@ class RefreshTests(unittest.TestCase):
         engine.set_watched(self.conn, 3, True)
         self.fake.state["series"] = [s for s in self.fake.state["series"] if s["id"] != 3]
         self.fake.state["series"][0]["title"] = "Frieren (renamed)"
-        self.assertEqual(self.refresh(force=True), {"series": 3, "removed": 1})
+        self.assertEqual(self.refresh(force=True), {"series": 3, "removed": 1, "auto_watched": 0})
         rows = {r["sonarr_id"]: r for r in self.conn.execute("SELECT * FROM series")}
         self.assertEqual((rows[1]["title"], rows[1]["watched"]), ("Frieren (renamed)", 1))
         self.assertEqual((rows[3]["removed_from_sonarr"], rows[3]["watched"]), (1, 1))

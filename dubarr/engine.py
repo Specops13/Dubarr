@@ -94,7 +94,7 @@ def _series_row(s: dict[str, Any]) -> tuple[Any, ...]:
     return (int(s["id"]), str(s.get("title") or ""), str(s.get("sortTitle") or s.get("title") or ""),
             s.get("year"), str(s.get("seriesType") or "standard"), str(lang.get("name") or ""),
             poster_url(s), int(bool(s.get("monitored"))), int(stats.get("episodeFileCount") or 0),
-            s.get("qualityProfileId"))
+            s.get("qualityProfileId"), json.dumps(sorted(int(t) for t in s.get("tags") or [] if isinstance(t, int))))
 
 
 def refresh_series(conn: sqlite3.Connection, settings: db.Settings, client: SonarrClient,
@@ -120,29 +120,65 @@ def refresh_series(conn: sqlite3.Connection, settings: db.Settings, client: Sona
             conn.executemany(
                 "INSERT INTO series (sonarr_id, title, sort_title, year, series_type, "
                 "original_language, poster_url, monitored, episode_file_count, quality_profile_id, "
-                "removed_from_sonarr) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0) "
+                "tags_json, removed_from_sonarr) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0) "
                 "ON CONFLICT(sonarr_id) DO UPDATE SET title = excluded.title, "
                 "sort_title = excluded.sort_title, year = excluded.year, "
                 "series_type = excluded.series_type, original_language = excluded.original_language, "
                 "poster_url = excluded.poster_url, monitored = excluded.monitored, "
                 "episode_file_count = excluded.episode_file_count, "
-                "quality_profile_id = excluded.quality_profile_id, removed_from_sonarr = 0", rows)
+                "quality_profile_id = excluded.quality_profile_id, tags_json = excluded.tags_json, "
+                "removed_from_sonarr = 0", rows)
             known = [r[0] for r in conn.execute(
                 "SELECT sonarr_id FROM series WHERE removed_from_sonarr = 0")]
             gone = [sid for sid in known if sid not in ids]
             conn.executemany("UPDATE series SET removed_from_sonarr = 1 WHERE sonarr_id = ?",
                              [(sid,) for sid in gone])
+        added = apply_auto_watch(conn, settings, client)
         settings.set_state("series_refreshed_at", clock())
-        return {"series": len(rows), "removed": len(gone)}
+        return {"series": len(rows), "removed": len(gone), "auto_watched": len(added)}
+
+
+def apply_auto_watch(conn: sqlite3.Connection, settings: db.Settings, client: SonarrClient) -> list[str]:
+    """Tick series matching the auto-watch rules; series you unticked by hand stay unticked.
+
+    Returns the titles that were newly ticked.
+    """
+    want_anime = bool(settings.get("auto_watch_anime"))
+    want_tags = {t.strip().lower() for t in settings.get("auto_watch_tags") or [] if t.strip()}
+    if not want_anime and not want_tags:
+        return []
+    tag_ids: set[int] = set()
+    if want_tags:
+        tag_ids = {int(t["id"]) for t in client.tags()
+                   if isinstance(t, dict) and str(t.get("label", "")).strip().lower() in want_tags}
+    added = []
+    rows = conn.execute("SELECT sonarr_id, title, series_type, original_language, tags_json FROM series "
+                        "WHERE watched = 0 AND watch_locked = 0 AND removed_from_sonarr = 0").fetchall()
+    for r in rows:
+        reason = ""
+        if want_anime and (r["series_type"] == "anime" or r["original_language"] == "Japanese"):
+            reason = "all anime"
+        elif tag_ids and tag_ids & set(json.loads(r["tags_json"] or "[]")):
+            reason = "Sonarr tag"
+        if reason:
+            conn.execute("UPDATE series SET watched = 1, watched_at = ? WHERE sonarr_id = ?",
+                         (db.utcnow(), r["sonarr_id"]))
+            db.log_activity(conn, "settings", f"Auto-watch ({reason}): started watching {r['title']}",
+                            series_id=r["sonarr_id"])
+            added.append(r["title"])
+    return added
 
 
 def set_watched(conn: sqlite3.Connection, series_id: int, watched: bool) -> sqlite3.Row | None:
-    """Tick or untick a series; returns the row, or None if unknown."""
+    """Tick or untick a series by hand; returns the row, or None if unknown.
+
+    Unticking by hand stops auto-watch from ticking it again; ticking clears that.
+    """
     row = conn.execute("SELECT * FROM series WHERE sonarr_id = ?", (series_id,)).fetchone()
     if row is None:
         return None
-    conn.execute("UPDATE series SET watched = ?, watched_at = ? WHERE sonarr_id = ?",
-                 (int(watched), db.utcnow() if watched else None, series_id))
+    conn.execute("UPDATE series SET watched = ?, watched_at = ?, watch_locked = ? WHERE sonarr_id = ?",
+                 (int(watched), db.utcnow() if watched else None, 0 if watched else 1, series_id))
     return row
 
 

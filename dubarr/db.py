@@ -243,6 +243,9 @@ MIGRATIONS: list[Migration] = [
     # every result of the latest search for each episode, with Dubarr's verdict
     (7, "CREATE TABLE search_results (episode_id INTEGER PRIMARY KEY, ts TEXT NOT NULL, "
         "kind TEXT NOT NULL, total INTEGER NOT NULL, results_json TEXT NOT NULL)"),
+    # auto-watch: each series' Sonarr tags, and whether you unticked it by hand
+    (8, "ALTER TABLE series ADD COLUMN tags_json TEXT; "
+        "ALTER TABLE series ADD COLUMN watch_locked INTEGER NOT NULL DEFAULT 0"),
 ]
 
 
@@ -426,6 +429,8 @@ SETTINGS: dict[str, SettingDef] = {
     "prefer_dual_audio": SettingDef("bool", True),
     "search_unknown": SettingDef("bool", False),
     "skip_unmonitored": SettingDef("bool", True),
+    "auto_watch_anime": SettingDef("bool", False),
+    "auto_watch_tags": SettingDef("list", []),
     "allow_lower_quality": SettingDef("bool", False),
     "blocked_qualities": SettingDef("list", ["CAM", "TELESYNC", "Unknown"]),
     "max_size_gb_per_episode": SettingDef("float", 8.0, min=0.1, max=1000),
