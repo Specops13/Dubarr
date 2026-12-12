@@ -77,6 +77,7 @@ class WebContext:
     totp_setup: auth.PendingStore = field(default_factory=lambda: auth.PendingStore(600))
     challenges: auth.PendingStore = field(default_factory=lambda: auth.PendingStore(300))
     static_files: dict[str, bytes] = field(default_factory=dict)
+    untrusted_proxy: tuple[str, float] | None = None   # (peer IP, when last seen)
 
     def __post_init__(self) -> None:
         if not self.static_files:
@@ -283,6 +284,21 @@ class Handler(BaseHTTPRequestHandler):
         """Route access logs to the logging module (debug level), without query strings."""
         log.debug("%s %s", self.client_ip(), (format % args).split("?", 1)[0])
 
+    def _note_proxy(self) -> None:
+        """Remember a reverse proxy that sends forwarding headers but isn't trusted."""
+        forwarded = any(self.headers.get(h) for h in
+                        ("X-Forwarded-For", "X-Forwarded-Proto", "X-Real-IP", "Forwarded"))
+        if forwarded and not self.from_trusted_proxy():
+            self.ctx.untrusted_proxy = (self.client_address[0], time.time())
+
+    def proxy_warning(self) -> str | None:
+        """IP of an untrusted reverse proxy seen in the last 10 minutes, else None."""
+        seen = self.ctx.untrusted_proxy
+        if seen and time.time() - seen[1] < 600:
+            ip = seen[0]
+            return ip[7:] if ip.startswith("::ffff:") else ip
+        return None
+
     def security(self, message: str) -> None:
         """Write a security event to Activity."""
         db.log_activity(self.conn, "security", message)
@@ -355,6 +371,7 @@ class Handler(BaseHTTPRequestHandler):
         path = urllib.parse.urlsplit(self.path).path
         is_api = path.startswith("/api/")
         try:
+            self._note_proxy()
             self._load_body()
             if method != "GET" and not self.same_origin():
                 self.security(f"Blocked a cross-site {method} to {path[:60]} from {self.client_ip()}")
@@ -500,15 +517,25 @@ class Handler(BaseHTTPRequestHandler):
             origin, host = f"{parts.scheme}://{parts.netloc}".lower(), (parts.hostname or "")
             scheme = parts.scheme
         else:
-            scheme = "https" if self.is_https() else "http"
-            netloc = self.request_host()
-            origin, host = f"{scheme}://{netloc}", (urllib.parse.urlsplit("//" + netloc).hostname or "")
+            # The browser's own Origin header says how the page was reached (https behind
+            # Caddy or Nginx Proxy Manager), even when the proxy isn't in TRUSTED_PROXIES.
+            # Every POST has already passed same_origin(), so its host matches this request.
+            # A forged Origin can't help an attacker: passkeys sign only for the site they
+            # were made on, and the stored rp_id is checked on every sign-in.
+            browser_origin = (self.headers.get("Origin") or "").lower()
+            parts = urllib.parse.urlsplit(browser_origin)
+            if parts.scheme in ("http", "https") and parts.netloc == self.request_host():
+                scheme, origin, host = parts.scheme, f"{parts.scheme}://{parts.netloc}", parts.hostname or ""
+            else:
+                scheme = "https" if self.is_https() else "http"
+                netloc = self.request_host()
+                origin, host = f"{scheme}://{netloc}", (urllib.parse.urlsplit("//" + netloc).hostname or "")
         if not host or _is_ip(host):
-            raise HttpError(400, "Passkeys need a host name, not an IP address. "
-                                 "Open Dubarr through its HTTPS name (for example via Caddy).")
+            raise HttpError(400, "Passkeys need a host name, not an IP address. Open Dubarr "
+                                 "through its HTTPS name (your reverse proxy address).")
         if scheme != "https" and host != "localhost" and not host.endswith(".localhost"):
             raise HttpError(400, "Passkeys only work over HTTPS. Open Dubarr through its "
-                                 "HTTPS address (for example via Caddy).")
+                                 "HTTPS address (your reverse proxy address).")
         return origin, host
 
     def post_passkey_login_options(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
@@ -580,6 +607,7 @@ class Handler(BaseHTTPRequestHandler):
             "totp_enabled": bool(user["totp_secret_enc"]),
             "passkeys": len(auth.list_passkeys(self.conn, user["id"])),
             "login_enabled": self.ctx.login_enabled,
+            "untrusted_proxy": self.proxy_warning() if sess.is_admin else None,
         }
 
     # ================================================================ account

@@ -2,6 +2,13 @@
 
 Install once with the `dubarr-compose.yaml` from any release page. It follows the `latest` image, so to update you just redeploy (pull) the stack in Dockhand.
 
+## v0.2.2 - 2026-12-11
+
+- **Fix: passkeys behind Nginx Proxy Manager** (or any reverse proxy). Dubarr refused passkeys with "Passkeys only work over HTTPS" unless the proxy was listed in `TRUSTED_PROXIES` or `PUBLIC_URL` was set. It now takes the HTTPS address from the browser itself, so passkeys work behind any HTTPS proxy.
+- New admin warning when Dubarr is behind a reverse proxy that isn't in `TRUSTED_PROXIES`. It names the proxy's IP to put there. Until you set it, Dubarr sees every visitor as the proxy, so a few wrong passwords from anyone lock everyone out, and sign-in cookies aren't marked Secure.
+
+To update: redeploy the stack in Dockhand.
+
 ## v0.2.1 - 2026-12-11
 
 - The Dockhand compose file now follows the `latest` image and pulls on every deploy, so updating is just a redeploy in Dockhand. No more pasting a new file for each release.

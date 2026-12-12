@@ -58,6 +58,8 @@
     $("sec-card").classList.toggle("hide", me.role !== "admin");
     $("pw-banner").classList.toggle("hide", !me.must_change_password);
     $("nologin-banner").classList.toggle("hide", me.login_enabled);
+    $("proxy-banner").classList.toggle("hide", !me.untrusted_proxy);
+    $("proxy-ip").textContent = $("proxy-ip2").textContent = me.untrusted_proxy || "";
     $("logout-form").classList.toggle("hide", !me.login_enabled);
     $("tfa-badge").textContent = me.totp_enabled ? "On" : "Off";
     $("tfa-badge").className = "b " + (me.totp_enabled ? "b-ok" : "b-off");
