@@ -200,7 +200,10 @@
     $("series-warning").classList.toggle("hide", !r.warning);
     const tb = $("series-list");
     tb.replaceChildren();
-    if (!r.series || !r.series.length) return emptyRow(tb, 6, r.warning ? "Nothing to show yet." : "No series match.");
+    if (!r.series || !r.series.length) {
+      if (r.hidden_by_anime_filter) return emptyRow(tb, 6, r.hidden_by_anime_filter + " series match but aren't anime by Sonarr's series type or original language. Untick \u201cAnime only\u201d to see them.");
+      return emptyRow(tb, 6, r.warning ? "Nothing to show yet." : "No series match.");
+    }
     for (const s of r.series) {
       const tr = document.createElement("tr");
       const pc = cell(tr, "");

@@ -127,6 +127,16 @@ class SonarrWebTests(ServerCase):
         self.assertEqual(len(c.api("GET", "/api/series?anime=1")[1]["series"]), 3)
         self.assertEqual([s["sonarr_id"] for s in c.api("GET", "/api/series?q=fri")[1]["series"]], [1])
         self.assertEqual(c.api("GET", "/api/series?q=%25")[1]["series"], [])          # % is literal
+        # Anime left as "Standard" in Sonarr still counts as anime when its original language is Japanese.
+        self.fake.state["series"].append({"id": 5, "title": "Black Clover", "sortTitle": "black clover",
+                                          "seriesType": "standard", "originalLanguage": {"id": 8, "name": "Japanese"},
+                                          "year": 2017, "monitored": True})
+        self.fake.state["series"].append({"id": 6, "title": "Clover Field", "sortTitle": "clover field",
+                                          "seriesType": "standard", "originalLanguage": {"id": 1, "name": "English"}})
+        c.api("GET", "/api/series?refresh=1")
+        r = c.api("GET", "/api/series?anime=1&q=clover")[1]
+        self.assertEqual(([s["title"] for s in r["series"]], r["hidden_by_anime_filter"]), (["Black Clover"], 1))
+        self.assertEqual(c.api("GET", "/api/series?anime=1&q=field")[1]["hidden_by_anime_filter"], 1)
         self.assertEqual(c.api("POST", "/api/series/1/watch", {"watched": True})[1]["message"],
                          "Watching Frieren: Beyond Journey's End")
         self.assertEqual(c.api("POST", "/api/series/1/watch", {"watched": "yes"})[0], 400)

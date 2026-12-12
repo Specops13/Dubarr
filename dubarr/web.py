@@ -958,20 +958,29 @@ class Handler(BaseHTTPRequestHandler):
                                   force=q.get("refresh") == "1" and self.require_session().is_admin)
         except SonarrError as err:
             warning = err.message
-        sql = ("SELECT sonarr_id, title, year, series_type, original_language, poster_url, "
-               "monitored, episode_file_count, watched, last_checked_at, english_files, "
-               "missing_english_files, unknown_files FROM series WHERE removed_from_sonarr = 0")
+        base = ("SELECT sonarr_id, title, year, series_type, original_language, poster_url, "
+                "monitored, episode_file_count, watched, last_checked_at, english_files, "
+                "missing_english_files, unknown_files FROM series WHERE removed_from_sonarr = 0")
         args: list[Any] = []
+        filters = ""
         if q.get("watched") == "1":
-            sql += " AND watched = 1"
-        if q.get("anime") == "1":
-            sql += " AND series_type = 'anime'"
+            filters += " AND watched = 1"
         if q.get("q"):
-            sql += " AND title LIKE ? ESCAPE '\\'"
+            filters += " AND title LIKE ? ESCAPE '\\'"
             needle = q["q"][:100].replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             args.append(f"%{needle}%")
-        rows = self.conn.execute(sql + " ORDER BY sort_title COLLATE NOCASE", args).fetchall()
-        return {"series": [dict(r) for r in rows], "warning": warning}
+        # Anime: Sonarr's series type, or Japanese as the original language (many anime are
+        # left as "Standard" in Sonarr).
+        anime = " AND (series_type = 'anime' OR original_language = 'Japanese')"
+        order = " ORDER BY sort_title COLLATE NOCASE"
+        sql = base + filters + (anime if q.get("anime") == "1" else "")
+        rows = self.conn.execute(sql + order, args).fetchall()
+        hidden = 0
+        if q.get("anime") == "1":
+            hidden = self.conn.execute(
+                f"SELECT COUNT(*) FROM ({base + filters}) WHERE NOT (series_type = 'anime' "
+                "OR original_language = 'Japanese')", args).fetchone()[0]
+        return {"series": [dict(r) for r in rows], "warning": warning, "hidden_by_anime_filter": hidden}
 
     def post_series_watch(self, m: re.Match[str], _q: dict[str, str]) -> Any:
         """Watch or stop watching a series (admins only)."""

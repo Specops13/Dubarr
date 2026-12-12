@@ -2,4 +2,4 @@
 
 # Raising this on main publishes a release (image, tag and GitHub release);
 # add a matching section to CHANGELOG.md first.
-__version__ = "0.4.0"
+__version__ = "0.4.1"

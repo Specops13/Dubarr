@@ -2,6 +2,13 @@
 
 Install once with the `dubarr-compose.yaml` from any release page. It follows the `latest` image, so to update you just redeploy (pull) the stack in Dockhand.
 
+## v0.4.1 - 2026-12-11
+
+- **Fix: anime missing from the Series list.** "Anime only" went by Sonarr's series type alone, so anime set to *Standard* in Sonarr (Black Clover, for example) was hidden. It now also includes any series whose original language is Japanese.
+- If a search only matches series hidden by "Anime only", the list says so instead of showing nothing.
+
+To update: redeploy the stack in Dockhand.
+
 ## v0.4.0 - 2026-12-11
 
 Dubarr now finds the missing dubs and gets Sonarr to grab them. This is the first version that does the real job.
