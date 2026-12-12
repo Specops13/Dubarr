@@ -119,6 +119,34 @@
     <div id="rules-form" class="form2"></div>
     <div class="mt12"><button id="rules-save" type="button">Save</button></div>
   </section>
+  <section class="card" id="sp-card">
+    <h2>Sonarr profile</h2>
+    <p class="help">Sonarr only replaces a file with a same-quality dub when your quality profile scores English or dual audio higher than the current file. This checks the profiles your watched series use. Every change shows a preview first and can be undone.</p>
+    <div id="sp-error" class="warn hide"></div>
+    <table><thead><tr><th></th><th>Profile</th><th>Series</th><th>Upgrades</th><th>Dub format</th><th>Dub score</th><th>Upgrade until</th><th>Status</th></tr></thead>
+      <tbody id="sp-list"></tbody></table>
+    <div class="grid2 mt12">
+      <div class="form">
+        <h3>Set score in profiles</h3>
+        <label for="sp-format">Dub format</label>
+        <select id="sp-format"></select>
+        <label for="sp-score">Score</label>
+        <input id="sp-score" type="number" min="1" max="100000">
+        <label class="chk"><input type="checkbox" id="sp-upgrades" checked> Turn on upgrades if they're off</label>
+        <label class="chk"><input type="checkbox" id="sp-cutoff" checked> Raise "upgrade until" score to this score if lower</label>
+        <div class="mt12"><button id="sp-preview" type="button">Preview change to ticked profiles</button></div>
+      </div>
+      <div class="form">
+        <h3>Create dub format</h3>
+        <p class="help">Adds a custom format to Sonarr that matches releases Sonarr reads as English, or whose title matches your dub pattern. Only needed if you have no English or dual-audio format yet.</p>
+        <label for="sp-name">Name</label>
+        <input id="sp-name" maxlength="80">
+        <div class="mt12"><button id="sp-create" type="button" class="sec">Preview new format</button></div>
+      </div>
+    </div>
+    <h3>Changes Dubarr made in Sonarr</h3>
+    <table><thead><tr><th>When</th><th>Who</th><th>Change</th><th></th></tr></thead><tbody id="sc-list"></tbody></table>
+  </section>
   <section class="card">
     <h2>Sonarr</h2>
     <div class="form">
@@ -243,6 +271,14 @@
   </section>
   </div>
 </main>
+<dialog id="pv">
+  <h2 id="pv-title">Preview</h2>
+  <p id="pv-summary"></p>
+  <table><thead><tr><th>What</th><th>Before</th><th>After</th></tr></thead><tbody id="pv-lines"></tbody></table>
+  <details id="pv-body-box" class="hide mt12"><summary>Exact request sent to Sonarr</summary><pre id="pv-body" class="key"></pre></details>
+  <p class="help" id="pv-note">Nothing changes until you press Confirm. This preview works once, for 10 minutes.</p>
+  <div class="row mt12"><button id="pv-confirm" type="button">Confirm</button><button id="pv-cancel" type="button" class="sec">Cancel</button></div>
+</dialog>
 <div id="toast" class="toast hide"></div>
 <script src="/static/passkey.js"></script>
 <script src="/static/app.js"></script>

@@ -53,5 +53,8 @@ label{display:block;margin:10px 0 3px;color:#9fb0c0}.help{color:#6b7c8d;font-siz
 .form2 textarea{background:#0f1419;color:#e6edf3;border:1px solid #2c3a48;border-radius:6px;padding:7px 9px;font:12px ui-monospace,monospace;min-height:60px}
 .season{margin:14px 0 6px;display:flex;gap:8px;align-items:center}.season h3{margin:0}
 a.series-link{color:#e6edf3;text-decoration:none;cursor:pointer}a.series-link:hover{text-decoration:underline}
+dialog{background:#161d25;color:#e6edf3;border:1px solid #2c3a48;border-radius:10px;max-width:760px;width:calc(100% - 32px);padding:20px}
+dialog::backdrop{background:#000a}dialog pre{white-space:pre-wrap;max-height:260px;overflow:auto;margin:0}
+td.before{color:#fca5a5}td.after{color:#86efac}.row-ready{color:#86efac}.row-bad{color:#fbbf24}
 @media(max-width:760px){.grid2{grid-template-columns:1fr}}
 @media(max-width:760px){.find{grid-template-columns:24px 1fr}.find img,.find .poster{display:none}.find .acts{grid-column:1/-1;justify-content:flex-start}}

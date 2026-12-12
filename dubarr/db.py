@@ -238,6 +238,8 @@ MIGRATIONS: list[Migration] = [
         "ALTER TABLE finds ADD COLUMN sonarr_rejections_json TEXT; "
         "ALTER TABLE runs ADD COLUMN series_id INTEGER; "
         "CREATE INDEX idx_episodes_search ON episodes(state, next_search_after)"),
+    # which Sonarr quality profile each series uses (for the profile check)
+    (6, "ALTER TABLE series ADD COLUMN quality_profile_id INTEGER"),
 ]
 
 
@@ -428,7 +430,8 @@ SETTINGS: dict[str, SettingDef] = {
 }
 
 # Internal state kept in the settings table but not editable from the UI.
-STATE_KEYS = {"next_run_at", "last_run_at", "sonarr_reachable", "series_refreshed_at"}
+STATE_KEYS = {"next_run_at", "last_run_at", "sonarr_reachable", "series_refreshed_at",
+              "profile_check", "profile_warned"}
 
 
 def validate_setting(key: str, value: Any) -> Any:

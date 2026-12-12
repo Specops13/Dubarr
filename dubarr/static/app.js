@@ -312,7 +312,11 @@
     setBadge(st.pending);
     const w = $("dash-warnings");
     w.replaceChildren();
-    for (const x of st.warnings || []) w.appendChild(el("div", "warn", x.message));
+    for (const x of st.warnings || []) {
+      const d = el("div", "warn", x.message + " ");
+      if (x.action === "fix_profile" && me.role === "admin") d.appendChild(button("Fix it", "", () => { showTab("settings"); setTimeout(() => $("sp-card").scrollIntoView({behavior: "smooth"}), 300); }));
+      w.appendChild(d);
+    }
     const lr = st.last_run;
     $("last-run").textContent = lr ? "Last check " + when(lr.finished_at) + ": " + (lr.summary || "") : "No checks yet.";
     $("next-run").textContent = st.next_run_at ? "Next scheduled check: " + when(st.next_run_at) : "";
@@ -386,12 +390,13 @@
       mid.appendChild(el("div", "meta", [f.quality_name, gb(f.size), f.indexer, (f.languages || []).join("/"),
         f.protocol === "torrent" && f.seeders != null ? f.seeders + " seeders" : "", "found " + when(f.created_at)].filter(Boolean).join(" · ")));
       mid.appendChild(el("div", "meta", "Why: " + (f.reason || "") + " · score " + f.score));
-      if ((f.sonarr_rejections || []).length) mid.appendChild(el("div", "rej", "Sonarr rejects it: " + f.sonarr_rejections.join("; ") + ". Grab anyway arrives with the Sonarr fixes."));
+      if ((f.sonarr_rejections || []).length) mid.appendChild(el("div", "rej", "Sonarr rejects it: " + f.sonarr_rejections.join("; ") + ". Fix your Sonarr profile (Settings) or use Grab anyway."));
       if (f.error) mid.appendChild(el("div", "rej", f.error));
       row.appendChild(mid);
       const acts = el("div", "acts");
       if (me.role === "admin") {
         if (!(f.sonarr_rejections || []).length) acts.appendChild(button("Approve", "", async () => { say(await post("/api/finds/" + f.id + "/approve")); loadPending(); }));
+        else acts.appendChild(button("Grab anyway", "", () => previewChange("grab_anyway", {find_id: f.id}, loadPending)));
         acts.appendChild(button("Reject", "sec", async () => { say(await post("/api/finds/" + f.id + "/reject")); loadPending(); }));
         acts.appendChild(button("Skip episode" + (f.episodes.length > 1 ? "s" : ""), "sec", async () => {
           for (const e of f.episodes) await post("/api/episodes/" + e.id + "/skip");
@@ -420,7 +425,18 @@
       const rc = cell(tr, "");
       rc.appendChild(el("div", "mono", f.release_title));
       if (f.error) rc.appendChild(el("div", "err", f.error));
-      cell(tr, "").appendChild(badge(STATUS[f.status] || f.status, f.status));
+      const sc = cell(tr, "");
+      sc.appendChild(badge(STATUS[f.status] || f.status, f.status));
+      if (me.role === "admin") {
+        const acts = el("div", "row mt12");
+        if (f.status === "import_blocked") {
+          acts.appendChild(button("Import anyway", "", () => previewChange("manual_import", {find_id: f.id}, loadHistory)));
+          acts.appendChild(button("Fix profile", "sec", () => { showTab("settings"); setTimeout(() => $("sp-card").scrollIntoView({behavior: "smooth"}), 300); }));
+        }
+        if (["expired", "failed"].includes(f.status) && (f.sonarr_rejections || []).length)
+          acts.appendChild(button("Grab anyway", "sec", () => previewChange("grab_anyway", {find_id: f.id}, loadHistory)));
+        if (acts.childNodes.length) sc.appendChild(acts);
+      }
       tb.appendChild(tr);
     }
   }
@@ -493,6 +509,90 @@
   });
   $("sd-rescan").addEventListener("click", async () => say(await post("/api/series/" + openSeriesId + "/rescan")));
 
+  // ---------------------------------------------------------------- preview and confirm
+  let pvToken = null, pvDone = null;
+  async function previewChange(action, params, done) {
+    const r = await post("/api/sonarr/preview", Object.assign({action}, params || {}));
+    if (r.error) return say(r);
+    if (r.nothing_to_do) return toast(r.summary);
+    pvToken = r.confirm_token; pvDone = done || null;
+    $("pv-title").textContent = {create_custom_format: "Create custom format", update_profile: "Change quality profiles",
+      undo: "Undo a change", grab_anyway: "Grab anyway", manual_import: "Import anyway"}[action] || "Preview";
+    $("pv-summary").textContent = r.summary;
+    const tb = $("pv-lines");
+    tb.replaceChildren();
+    for (const l of r.lines || []) {
+      const tr = document.createElement("tr");
+      cell(tr, (l.profile ? l.profile + ": " : "") + (l.field || ""));
+      const show = (v) => v === true ? "Yes" : v === false ? "No" : String(v ?? "");
+      cell(tr, show(l.before), "before");
+      const a = cell(tr, show(l.after), "after");
+      if (l.note) a.appendChild(el("div", "help", l.note));
+      tb.appendChild(tr);
+    }
+    $("pv-body-box").classList.toggle("hide", !r.body);
+    $("pv-body").textContent = r.body ? JSON.stringify(r.body, null, 2) : "";
+    $("pv-confirm").disabled = false;
+    $("pv").showModal();
+  }
+  $("pv-cancel").addEventListener("click", () => { pvToken = null; $("pv").close(); });
+  $("pv-confirm").addEventListener("click", async () => {
+    $("pv-confirm").disabled = true;
+    const r = await post("/api/sonarr/confirm", {confirm_token: pvToken});
+    pvToken = null;
+    $("pv").close();
+    say(r);
+    if (!r.error && pvDone) pvDone(r);
+  });
+
+  // ---------------------------------------------------------------- Sonarr profile section
+  async function loadProfiles() {
+    if (me.role !== "admin") return;
+    const r = await getJSON("/api/sonarr/profiles");
+    $("sp-error").classList.toggle("hide", !r.error);
+    $("sp-error").textContent = r.error || "";
+    const tb = $("sp-list");
+    tb.replaceChildren();
+    if (!r.error && (!r.profiles || !r.profiles.length)) emptyRow(tb, 8, "No watched series yet, so no profiles to check.");
+    for (const p of r.profiles || []) {
+      const tr = document.createElement("tr");
+      const cb = document.createElement("input"); cb.type = "checkbox"; cb.className = "sp-cb"; cb.dataset.id = p.id; cb.checked = !p.ready;
+      cell(tr, "").appendChild(cb);
+      cell(tr, p.name); cell(tr, String(p.series)); cell(tr, p.upgrade_allowed ? "Yes" : "No");
+      cell(tr, p.dub_format || "none"); cell(tr, String(p.dub_score)); cell(tr, String(p.cutoff_format_score));
+      cell(tr, p.ready ? "Ready" : "Needs fix: " + p.reason, p.ready ? "row-ready" : "row-bad");
+      tb.appendChild(tr);
+    }
+    const sel = $("sp-format");
+    sel.replaceChildren();
+    for (const f of r.dub_formats || []) { const o = document.createElement("option"); o.value = f.id; o.textContent = f.name; sel.appendChild(o); }
+    if (!(r.dub_formats || []).length) { const o = document.createElement("option"); o.value = ""; o.textContent = "No dub format yet: create one first"; sel.appendChild(o); }
+    if (!$("sp-score").value) $("sp-score").value = r.min_score || 100;
+    if (!$("sp-name").value) $("sp-name").value = r.format_name || "Dubarr - English Audio";
+    loadChanges();
+  }
+  async function loadChanges() {
+    const r = await getJSON("/api/sonarr/changes");
+    const tb = $("sc-list");
+    tb.replaceChildren();
+    if (!r.changes || !r.changes.length) return emptyRow(tb, 4, "No changes yet.");
+    for (const c of r.changes) {
+      const tr = document.createElement("tr");
+      cell(tr, when(c.ts)); cell(tr, c.user || ""); cell(tr, c.summary + (c.undone_at ? " (undone)" : ""));
+      const td = cell(tr, "");
+      if (c.can_undo) td.appendChild(button("Undo", "sec", () => previewChange("undo", {change_id: c.id}, loadProfiles)));
+      tb.appendChild(tr);
+    }
+  }
+  $("sp-preview").addEventListener("click", () => {
+    const ids = [...document.querySelectorAll(".sp-cb:checked")].map((c) => Number(c.dataset.id));
+    if (!ids.length) return toast("Tick at least one profile", true);
+    if (!$("sp-format").value) return toast("Create a dub format first", true);
+    previewChange("update_profile", {profile_ids: ids, format_id: Number($("sp-format").value), score: Number($("sp-score").value),
+      enable_upgrades: $("sp-upgrades").checked, raise_cutoff: $("sp-cutoff").checked}, loadProfiles);
+  });
+  $("sp-create").addEventListener("click", () => previewChange("create_custom_format", {name: $("sp-name").value.trim()}, loadProfiles));
+
   // ---------------------------------------------------------------- rules settings
   const RULES = [
     ["require_approval", "bool", "Ask before grabbing (approval)", "Finds wait on the Pending tab until an admin approves them."],
@@ -555,7 +655,7 @@
     if (name === "history") loadHistory();
     if (name === "activity") loadActivity();
     if (name === "series") loadSeries(false);
-    if (name === "settings") loadSettings();
+    if (name === "settings") { loadSettings(); loadProfiles(); }
   }
   for (const b of document.querySelectorAll("#nav button")) b.addEventListener("click", () => showTab(b.dataset.tab));
 

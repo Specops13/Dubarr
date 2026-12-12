@@ -29,6 +29,7 @@ import json as _json
 
 from dubarr import auth, db, engine, qr, webauthn
 from dubarr.engine import RunBusy
+from dubarr.sonarr_fix import FixError
 from dubarr.sonarr import SonarrClient, SonarrError
 from dubarr.crypto import SecretBox
 
@@ -83,6 +84,7 @@ class WebContext:
     static_files: dict[str, bytes] = field(default_factory=dict)
     untrusted_proxy: tuple[str, float] | None = None   # (peer IP, when last seen)
     engine: Any = None                                  # engine.Engine (runs, approvals)
+    fixer: Any = None                                   # sonarr_fix.Fixer (previews, confirmed writes)
 
     def __post_init__(self) -> None:
         if not self.static_files:
@@ -1011,6 +1013,12 @@ class Handler(BaseHTTPRequestHandler):
         elif reachable is False:
             warnings.append({"kind": "sonarr", "message": "Dubarr couldn't reach Sonarr last time it tried. "
                                                           "Check Settings > Test connection."})
+        check = self.ctx.settings.get("profile_check") or {}
+        bad = [r for r in check.get("rows", []) if not r.get("ready")]
+        if bad:
+            names = ", ".join(f"'{r['name']}' ({r['reason']})" for r in bad[:3])
+            warnings.append({"kind": "profile", "message": f"Sonarr may refuse dubs as \"not an upgrade\": {names}.",
+                             "action": "fix_profile"})
         if one("SELECT COUNT(*) FROM series WHERE watched = 1 AND removed_from_sonarr = 0") == 0:
             warnings.append({"kind": "watch", "message": "No series are being watched yet. Tick some on the Series tab."})
         eng = self.ctx.engine
@@ -1109,8 +1117,7 @@ class Handler(BaseHTTPRequestHandler):
         if row["status"] != "pending":
             raise HttpError(409, "That find isn't waiting for approval any more")
         if _json.loads(row["sonarr_rejections_json"] or "[]"):
-            raise HttpError(409, "Sonarr rejects this release, so it needs Grab anyway with a preview "
-                                 "(coming with the Sonarr fix controls)")
+            raise HttpError(409, "Sonarr rejects this release, so it needs Grab anyway (with a preview)")
         self.ctx.engine.approve(find_id, user)
 
     def post_find_approve(self, m: re.Match[str], _q: dict[str, str]) -> Any:
@@ -1216,6 +1223,37 @@ class Handler(BaseHTTPRequestHandler):
         db.log_activity(self.conn, "run", f"{me.username} asked Sonarr to rescan a series", sid)
         return {"message": "Sonarr is rescanning. Check again in a minute to see new audio info."}
 
+    # ================================================================ Sonarr fixes (preview, confirm, undo)
+
+    def get_sonarr_profiles(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Profile check table and dub formats (admins only)."""
+        try:
+            return self.ctx.fixer.profiles_view()
+        except FixError as err:
+            raise HttpError(err.status, err.message) from None
+
+    def get_sonarr_changes(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Every confirmed Sonarr change, with Undo where possible (admins only)."""
+        return {"changes": self.ctx.fixer.changes()}
+
+    def post_sonarr_preview(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Build the exact change and a one-time confirm token (admins only)."""
+        sess = self.require_session()
+        data = self.read_json()
+        try:
+            return self.ctx.fixer.preview(str(data.get("action", "")), data, sess.user_id, sess.id)
+        except FixError as err:
+            raise HttpError(err.status, err.message) from None
+
+    def post_sonarr_confirm(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Make a previewed change (admins only; the token works once, for 10 minutes)."""
+        sess = self.require_session()
+        data = self.read_json()
+        try:
+            return self.ctx.fixer.confirm(str(data.get("confirm_token", "")), sess.user_id, sess.id, sess.username)
+        except FixError as err:
+            raise HttpError(err.status, err.message) from None
+
     # ================================================================ activity
 
     def get_activity(self, _m: re.Match[str], q: dict[str, str]) -> Any:
@@ -1306,5 +1344,9 @@ ROUTES: list[tuple[str, re.Pattern[str], Route, str]] = [
     ("POST", _r(r"/api/series/(\d+)/skip-season"), Handler.post_series_skip_season, ADMIN),
     ("POST", _r(r"/api/series/(\d+)/rescan"), Handler.post_series_rescan, ADMIN),
     ("POST", _r(r"/api/episodes/(\d+)/(skip|unskip|retry)"), Handler.post_episode_action, ADMIN),
+    ("GET", _r(r"/api/sonarr/profiles"), Handler.get_sonarr_profiles, ADMIN),
+    ("GET", _r(r"/api/sonarr/changes"), Handler.get_sonarr_changes, ADMIN),
+    ("POST", _r(r"/api/sonarr/preview"), Handler.post_sonarr_preview, ADMIN),
+    ("POST", _r(r"/api/sonarr/confirm"), Handler.post_sonarr_confirm, ADMIN),
     ("GET", _r(r"/api/activity"), Handler.get_activity, USER),
 ]

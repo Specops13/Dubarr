@@ -13,7 +13,8 @@ from dataclasses import dataclass, field
 from typing import Mapping
 
 from dubarr import __version__, auth, db
-from dubarr.engine import Engine
+from dubarr.engine import Engine, make_client
+from dubarr.sonarr_fix import Fixer, check_profiles
 from dubarr.crypto import SecretBox, load_master_key
 from dubarr.web import DubarrServer, WebContext
 
@@ -129,10 +130,13 @@ def create_app(config: Config) -> tuple[DubarrServer, AppContext]:
         log.warning("LOGIN_ENABLED=false: Dubarr has no sign-in; only use this behind "
                     "another login such as Authentik forward auth")
     engine = Engine(database, settings, tz=config.tz)
+    engine.after_run = lambda client: check_profiles(client, database.conn(), settings, engine.notify)
+    fixer = Fixer(database, settings, lambda: make_client(settings), engine=engine,
+                  notify=lambda e, d: engine.notify(e, d))
     web = WebContext(database=database, settings=settings, box=box,
                      login_enabled=config.login_enabled,
                      trusted=auth.parse_trusted(config.trusted_proxies),
-                     public_url=config.public_url, engine=engine)
+                     public_url=config.public_url, engine=engine, fixer=fixer)
     context = AppContext(config=config, database=database, settings=settings, box=box, web=web,
                          engine=engine)
     server = DubarrServer((config.host, config.port), context)

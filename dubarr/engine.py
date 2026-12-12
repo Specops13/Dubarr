@@ -91,7 +91,8 @@ def _series_row(s: dict[str, Any]) -> tuple[Any, ...]:
     lang = s.get("originalLanguage") or {}
     return (int(s["id"]), str(s.get("title") or ""), str(s.get("sortTitle") or s.get("title") or ""),
             s.get("year"), str(s.get("seriesType") or "standard"), str(lang.get("name") or ""),
-            poster_url(s), int(bool(s.get("monitored"))), int(stats.get("episodeFileCount") or 0))
+            poster_url(s), int(bool(s.get("monitored"))), int(stats.get("episodeFileCount") or 0),
+            s.get("qualityProfileId"))
 
 
 def refresh_series(conn: sqlite3.Connection, settings: db.Settings, client: SonarrClient,
@@ -116,13 +117,14 @@ def refresh_series(conn: sqlite3.Connection, settings: db.Settings, client: Sona
         with db.transaction(conn):
             conn.executemany(
                 "INSERT INTO series (sonarr_id, title, sort_title, year, series_type, "
-                "original_language, poster_url, monitored, episode_file_count, removed_from_sonarr) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0) "
+                "original_language, poster_url, monitored, episode_file_count, quality_profile_id, "
+                "removed_from_sonarr) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0) "
                 "ON CONFLICT(sonarr_id) DO UPDATE SET title = excluded.title, "
                 "sort_title = excluded.sort_title, year = excluded.year, "
                 "series_type = excluded.series_type, original_language = excluded.original_language, "
                 "poster_url = excluded.poster_url, monitored = excluded.monitored, "
-                "episode_file_count = excluded.episode_file_count, removed_from_sonarr = 0", rows)
+                "episode_file_count = excluded.episode_file_count, "
+                "quality_profile_id = excluded.quality_profile_id, removed_from_sonarr = 0", rows)
             known = [r[0] for r in conn.execute(
                 "SELECT sonarr_id FROM series WHERE removed_from_sonarr = 0")]
             gone = [sid for sid in known if sid not in ids]
@@ -211,7 +213,8 @@ class Engine:
                  client_factory: Callable[[], SonarrClient] | None = None,
                  notify: Notify = _noop_notify,
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
-                 sleep: Callable[[float], bool] | None = None) -> None:
+                 sleep: Callable[[float], bool] | None = None,
+                 after_run: Callable[[SonarrClient], None] | None = None) -> None:
         self.database = database
         self.settings = settings
         self.tz = ZoneInfo(tz)
@@ -227,6 +230,7 @@ class Engine:
         self._approvals: "queue.Queue[int]" = queue.Queue()
         self._threads: list[threading.Thread] = []
         self._sonarr_was_down = False
+        self.after_run = after_run   # read-only checks (the Sonarr profile check)
 
     @property
     def conn(self) -> sqlite3.Connection:
@@ -402,6 +406,12 @@ class Engine:
         p.phase = "searching"
         ids = [s["sonarr_id"] for s in series]
         self.search_candidates(client, p, ids)
+        if self.after_run is not None:
+            p.phase = "checking Sonarr profiles"
+            try:
+                self.after_run(client)
+            except SonarrError as err:
+                log.info("profile check skipped: %s", err.message)
         p.phase = "done"
         p.current = ""
         if p.finds and self.settings.get("require_approval"):
@@ -676,12 +686,16 @@ class Engine:
         self.conn.execute(f"UPDATE episodes SET {sets} WHERE sonarr_episode_id IN ({marks})",
                           (state, *extra.values(), *ids))
 
-    def grab(self, client: SonarrClient, find_id: int) -> bool:
-        """Send a grab to Sonarr for a find; True when Sonarr accepted it."""
+    def grab(self, client: SonarrClient, find_id: int,
+             send: Callable[[str, int], Any] | None = None) -> bool:
+        """Send a grab to Sonarr for a find; True when Sonarr accepted it.
+
+        ``send`` replaces the plain grab (sonarr_fix passes its confirmed Grab anyway).
+        """
         f = self.conn.execute("SELECT * FROM finds WHERE id = ?", (find_id,)).fetchone()
         now = iso(self.now())
         try:
-            client.grab(f["guid"], int(f["indexer_id"]))
+            (send or client.grab)(f["guid"], int(f["indexer_id"]))
         except SonarrError as err:
             self.conn.execute("UPDATE finds SET status = 'failed', error = ?, resolved_at = ? WHERE id = ?",
                               (err.message, now, find_id))
@@ -778,36 +792,51 @@ class Engine:
         except SonarrError as err:
             self.conn.execute("UPDATE finds SET status = 'pending', error = ? WHERE id = ?", (err.message, find_id))
             return "pending"
-        created = parse(f["created_at"]) or self.now()
-        if self.now() - created > RESEARCH_AFTER:
-            try:
-                if f["full_season"]:
-                    releases = client.season_releases(int(f["series_id"]), int(f["season_number"]))
-                else:
-                    releases = client.episode_releases(int(f["episode_id"]))
-            except SonarrError as err:
-                self.conn.execute("UPDATE finds SET status = 'pending', error = ? WHERE id = ?",
-                                  (f"Couldn't search again: {err.message}", find_id))
-                return "pending"
-            same = next((r for r in releases if isinstance(r, dict) and r.get("title") == f["release_title"]), None)
-            if same is None:
-                now = iso(self.now())
-                self.conn.execute("UPDATE finds SET status = 'expired', resolved_at = ?, error = ? WHERE id = ?",
-                                  (now, "the release is no longer offered by the indexer", find_id))
-                self._set_episodes(f, "candidate", next_search_after=None)
-                self.log("find", f"{f['release_title']} is no longer offered; {self.find_label(find_id)} "
-                                 "will be searched again", f["series_id"], f["episode_id"])
-                return "expired"
-            self.conn.execute("UPDATE finds SET guid = ?, indexer_id = ? WHERE id = ?",
-                              (same.get("guid"), same.get("indexerId"), find_id))
-            delay = int(self.settings.get("search_delay_seconds"))
-            if delay:
-                self.sleep(min(delay, 5))
+        fresh = self.refresh_release(client, find_id)
+        if fresh != "ok":
+            return fresh
         try:
             ok = self.grab(client, find_id)
         except SonarrDown:
             return "failed"
         return "grabbed" if ok else "failed"
+
+    def refresh_release(self, client: SonarrClient, find_id: int) -> str:
+        """Search again if the find is older than 30 minutes, so Sonarr has it in its cache.
+
+        Returns "ok", "expired" (the release is gone; the episode is searched again later)
+        or "pending" (the search failed; the find waits).
+        """
+        f = self.conn.execute("SELECT * FROM finds WHERE id = ?", (find_id,)).fetchone()
+        created = parse(f["created_at"]) or self.now()
+        if self.now() - created <= RESEARCH_AFTER:
+            return "ok"
+        try:
+            if f["full_season"]:
+                releases = client.season_releases(int(f["series_id"]), int(f["season_number"]))
+            else:
+                releases = client.episode_releases(int(f["episode_id"]))
+        except SonarrError as err:
+            self.conn.execute("UPDATE finds SET status = 'pending', error = ? WHERE id = ?",
+                              (f"Couldn't search again: {err.message}", find_id))
+            return "pending"
+        same = next((r for r in releases if isinstance(r, dict) and r.get("title") == f["release_title"]), None)
+        if same is None:
+            now = iso(self.now())
+            self.conn.execute("UPDATE finds SET status = 'expired', resolved_at = ?, error = ? WHERE id = ?",
+                              (now, "the release is no longer offered by the indexer", find_id))
+            self._set_episodes(f, "candidate", next_search_after=None)
+            self.log("find", f"{f['release_title']} is no longer offered; {self.find_label(find_id)} "
+                             "will be searched again", f["series_id"], f["episode_id"])
+            return "expired"
+        self.conn.execute("UPDATE finds SET guid = ?, indexer_id = ?, created_at = ?, "
+                          "sonarr_rejections_json = ? WHERE id = ?",
+                          (same.get("guid"), same.get("indexerId"), iso(self.now()),
+                           json.dumps(same.get("rejections") or []), find_id))
+        delay = int(self.settings.get("search_delay_seconds"))
+        if delay:
+            self.sleep(min(delay, 5))
+        return "ok"
 
     def expire_pending(self) -> int:
         """Pending finds older than pending_expiry_days expire; episodes go back to candidate."""
