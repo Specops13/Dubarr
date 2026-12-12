@@ -98,6 +98,7 @@ class Target:
     current_quality: dict[str, Any] | None = None   # Sonarr quality.quality of the current file
     season_episode_count: int = 1                     # for per-episode size of season packs
     season_candidates: int = 1                        # candidates in this season this run
+    episode_id: int | None = None                     # Sonarr episode id (matches Sonarr's own mapping)
 
 
 @dataclass
@@ -130,9 +131,36 @@ def _languages(release: dict[str, Any]) -> list[str]:
     return [str(l.get("name", "")) for l in release.get("languages") or [] if isinstance(l, dict)]
 
 
+def mapped_episode_ids(release: dict[str, Any]) -> set[int]:
+    """Episode ids Sonarr itself matched the release to (Sonarr v4 sends these)."""
+    ids: set[int] = set()
+    for value in release.get("episodeIds") or []:
+        if isinstance(value, int):
+            ids.add(value)
+    for info in release.get("mappedEpisodeInfo") or []:
+        if isinstance(info, dict) and isinstance(info.get("id"), int):
+            ids.add(info["id"])
+    if isinstance(release.get("episodeId"), int) and release["episodeId"] > 0:
+        ids.add(release["episodeId"])
+    return ids
+
+
+def _season(release: dict[str, Any]) -> Any:
+    season = release.get("mappedSeasonNumber")
+    return release.get("seasonNumber") if season is None else season
+
+
 def covers(release: dict[str, Any], target: Target) -> bool:
-    """True when the release includes the target episode (or is its season's pack)."""
-    season = release.get("mappedSeasonNumber", release.get("seasonNumber"))
+    """True when the release includes the target episode (or is its season's pack).
+
+    Sonarr's own mapping (episode ids) decides when it's there; that handles
+    anime absolute numbering and scene mappings. Otherwise season and episode
+    numbers (mapped first), then absolute numbers.
+    """
+    ids = mapped_episode_ids(release)
+    if ids and target.episode_id is not None:
+        return target.episode_id in ids
+    season = _season(release)
     if release.get("fullSeason"):
         return season == target.season_number
     eps = set(release.get("mappedEpisodeNumbers") or []) | set(release.get("episodeNumbers") or [])
@@ -148,6 +176,9 @@ def covers(release: dict[str, Any], target: Target) -> bool:
 
 def episodes_covered(release: dict[str, Any], target: Target) -> int:
     """How many episodes the release holds (for the per-episode size limit)."""
+    ids = mapped_episode_ids(release)
+    if ids:
+        return len(ids)
     if release.get("fullSeason"):
         return max(target.season_episode_count, 1)
     eps = set(release.get("mappedEpisodeNumbers") or []) | set(release.get("episodeNumbers") or [])

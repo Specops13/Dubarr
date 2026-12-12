@@ -119,12 +119,20 @@ def seed_settings(config: Config, settings: db.Settings) -> None:
         log.info("seeded sonarr_api_key from environment (stored encrypted)")
 
 
+def upgrade_settings(settings: db.Settings) -> None:
+    """Move saved copies of old built-in values to the current defaults."""
+    if settings.is_set("dub_pattern") and settings.get("dub_pattern") in db.LEGACY_DUB_PATTERNS:
+        settings.set("dub_pattern", db.DEFAULT_DUB_PATTERN)
+        log.info("upgraded the saved dub pattern to the new built-in default")
+
+
 def create_app(config: Config) -> tuple[DubarrServer, AppContext]:
     """Initialise everything and return a bound (not yet serving) server."""
     database = init_database(config)
     box = SecretBox(load_master_key(config.data_dir, config.secret_key))
     settings = db.Settings(database, encrypt=box.encrypt, decrypt=box.decrypt)
     seed_settings(config, settings)
+    upgrade_settings(settings)
     auth.ensure_admin(database.conn(), config.web_user, config.web_password,
                       config.force_password_reset)
     if not config.login_enabled:

@@ -32,6 +32,8 @@ MAX_RETRY_DAYS = 60
 TICK_SECONDS = 60
 SEARCHABLE_STATES = ("candidate", "not_found", "failed")
 ACTIVE_FIND_STATES = ("grabbed", "importing", "import_blocked")
+SEARCH_NOW_STATES = ("candidate", "not_found", "failed", "unmonitored")
+MAX_SAVED_RESULTS = 100
 
 _refresh_lock = threading.Lock()
 
@@ -192,6 +194,7 @@ class Progress:
     grabs: int = 0
     errors: int = 0
     files_checked: int = 0
+    episode_ids: list[int] | None = None
 
 
 class RunBusy(Exception):
@@ -320,12 +323,17 @@ class Engine:
         """True while a run is in progress."""
         return self._run_lock.locked()
 
-    def start_run(self, trigger: str = "manual", series_id: int | None = None) -> int:
-        """Start a run in a background thread; returns its id. RunBusy if one is running."""
+    def start_run(self, trigger: str = "manual", series_id: int | None = None,
+                  episode_ids: list[int] | None = None) -> int:
+        """Start a run in a background thread; returns its id. RunBusy if one is running.
+
+        With ``episode_ids`` (Search now) only those episodes are searched, ignoring
+        cooldowns and the per-run limit.
+        """
         if not self._run_lock.acquire(blocking=False):
             raise RunBusy()
         try:
-            run_id = self._new_run(trigger, series_id)
+            run_id = self._new_run(trigger, series_id, episode_ids)
         except BaseException:
             self._run_lock.release()
             raise
@@ -333,24 +341,26 @@ class Engine:
                          name="dubarr-run", daemon=True).start()
         return run_id
 
-    def run(self, trigger: str = "manual", series_id: int | None = None) -> int:
+    def run(self, trigger: str = "manual", series_id: int | None = None,
+            episode_ids: list[int] | None = None) -> int:
         """Run now in this thread (scheduler and tests). RunBusy if one is running."""
         if not self._run_lock.acquire(blocking=False):
             raise RunBusy()
         try:
-            run_id = self._new_run(trigger, series_id)
+            run_id = self._new_run(trigger, series_id, episode_ids)
         except BaseException:
             self._run_lock.release()
             raise
         self._run_body(run_id, trigger, series_id, True)
         return run_id
 
-    def _new_run(self, trigger: str, series_id: int | None) -> int:
+    def _new_run(self, trigger: str, series_id: int | None, episode_ids: list[int] | None = None) -> int:
         cur = self.conn.execute("INSERT INTO runs (started_at, trigger, series_id) VALUES (?, ?, ?)",
                                 (iso(self.now()), trigger, series_id))
         run_id = int(cur.lastrowid)
         self.progress = Progress(run_id, trigger, iso(self.now()), series_id,
-                                 max_searches=int(self.settings.get("max_searches_per_run")))
+                                 max_searches=int(self.settings.get("max_searches_per_run")),
+                                 episode_ids=list(episode_ids) if episode_ids else None)
         return run_id
 
     def _run_body(self, run_id: int, trigger: str, series_id: int | None, release: bool) -> None:
@@ -359,7 +369,8 @@ class Engine:
         summary = ""
         try:
             self.log("run", f"Run started ({'Check now' if trigger == 'manual' else 'scheduled'})"
-                     + (f" for one series" if series_id else ""), series_id)
+                     + (" for one episode" if p.episode_ids else " for one series" if series_id else ""),
+                     series_id)
             summary = self._do_run(p, series_id)
             if self._sonarr_was_down:
                 self._sonarr_was_down = False
@@ -422,7 +433,7 @@ class Engine:
             p.series_done += 1
         p.phase = "searching"
         ids = [s["sonarr_id"] for s in series]
-        self.search_candidates(client, p, ids)
+        self.search_candidates(client, p, ids, only=p.episode_ids)
         self.refresh_health(client, force=True)
         if self.after_run is not None:
             p.phase = "checking Sonarr profiles"
@@ -561,13 +572,47 @@ class Engine:
                             episode_number=int(ep["episode_number"] or 0),
                             absolute_number=ep["absolute_episode_number"],
                             current_quality=quality or None,
-                            season_episode_count=season_count, season_candidates=season_candidates)
+                            season_episode_count=season_count, season_candidates=season_candidates,
+                            episode_id=int(ep["sonarr_episode_id"]))
 
-    def search_candidates(self, client: SonarrClient, p: Progress, series_ids: list[int]) -> None:
-        """Search for due candidates, within the per-run limit and delay."""
-        due = self.due_candidates(series_ids)
+    def save_results(self, episode_ids: list[int], kind: str, total: int, verdicts: list[rules.Verdict],
+                     best: rules.Verdict | None) -> None:
+        """Keep every result of the latest search for these episodes, with Dubarr's verdict."""
+        rows = []
+        for v in verdicts[:MAX_SAVED_RESULTS]:
+            r = v.release
+            rows.append({
+                "title": r.get("title"), "indexer": r.get("indexer"), "protocol": r.get("protocol"),
+                "quality": ((r.get("quality") or {}).get("quality") or {}).get("name"),
+                "size": r.get("size"), "seeders": r.get("seeders"),
+                "languages": [l.get("name") for l in r.get("languages") or [] if isinstance(l, dict)],
+                "ok": v.ok, "picked": best is not None and v is best, "score": v.score if v.ok else None,
+                "reason": v.reason, "sonarr_rejections": list(r.get("rejections") or []),
+                "full_season": bool(r.get("fullSeason"))})
+        data = json.dumps(rows)
+        now = iso(self.now())
+        self.conn.executemany(
+            "INSERT INTO search_results (episode_id, ts, kind, total, results_json) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT(episode_id) DO UPDATE SET ts = excluded.ts, kind = excluded.kind, "
+            "total = excluded.total, results_json = excluded.results_json",
+            [(int(eid), now, kind, int(total), data) for eid in episode_ids])
+
+    def search_candidates(self, client: SonarrClient, p: Progress, series_ids: list[int],
+                          only: list[int] | None = None) -> None:
+        """Search for due candidates, within the per-run limit and delay.
+
+        ``only`` (Search now) searches just those episodes, one by one, ignoring
+        cooldowns and the limit.
+        """
+        if only:
+            marks = ",".join("?" * len(only))
+            due = self.conn.execute(
+                f"SELECT e.*, s.title AS series_title FROM episodes e JOIN series s ON s.sonarr_id = e.series_id "
+                f"WHERE e.sonarr_episode_id IN ({marks}) AND e.state IN {SEARCH_NOW_STATES}", only).fetchall()
+        else:
+            due = self.due_candidates(series_ids)
         p.candidates = len(due)
-        limit = int(self.settings.get("max_searches_per_run"))
+        limit = len(due) if only else int(self.settings.get("max_searches_per_run"))
         delay = int(self.settings.get("search_delay_seconds"))
         threshold = int(self.settings.get("season_pack_threshold"))
         rule = self.rule_settings()
@@ -587,7 +632,7 @@ class Engine:
 
         # Season packs first, where enough episodes of one season need a dub.
         for (sid, season), eps in groups.items():
-            if len(eps) < threshold or not season or not can_search():
+            if only or len(eps) < threshold or not season or not can_search():
                 continue
             if not pause():
                 return
@@ -601,8 +646,10 @@ class Engine:
             packs = [r for r in releases if isinstance(r, dict) and r.get("fullSeason")]
             best_q = max(eps, key=lambda e: rules.quality_rank(json.loads(e["file_quality"] or "null")))
             target = self._target(best_q, season_sizes[(sid, season)], len(eps))
-            best, _ = rules.pick_best(packs, target, rule, self.skip_guids([e["sonarr_episode_id"] for e in eps]))
+            best, pack_verdicts = rules.pick_best(packs, target, rule,
+                                                  self.skip_guids([e["sonarr_episode_id"] for e in eps]))
             if best is not None:
+                self.save_results([e["sonarr_episode_id"] for e in eps], "season", len(releases), pack_verdicts, best)
                 self._record_find(client, p, eps, best, season)
                 done.update(e["sonarr_episode_id"] for e in eps)
         # Then single episodes.
@@ -623,6 +670,7 @@ class Engine:
                 continue
             target = self._target(ep, season_sizes.get(key, 1), len(groups.get(key, [ep])))
             best, verdicts = rules.pick_best(releases, target, rule, self.skip_guids([ep["sonarr_episode_id"]]))
+            self.save_results([ep["sonarr_episode_id"]], "episode", len(releases), verdicts, best)
             if best is None:
                 self._not_found(ep, len(releases), verdicts)
             else:

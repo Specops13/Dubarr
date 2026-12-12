@@ -2,6 +2,23 @@
 
 Install once with the `dubarr-compose.yaml` from any release page. It follows the `latest` image, so to update you just redeploy (pull) the stack in Dockhand.
 
+## v0.7.1 - 2026-12-12
+
+- **Fix: English releases named just "DUAL" were rejected.** Many WEB-DL anime releases (VARYG and others) say only `DUAL` in the title, for example `Show S02E01 1080p WEB-DL DUAL AAC2.0 H 264-VARYG`, and Sonarr often lists only Japanese for them. The built-in dub pattern now also recognises:
+  - a bare "DUAL";
+  - "Dub" and "Dubbed";
+  - language pairs like "JA+EN", "ENG-JPN" and "EN/JA".
+
+  It still refuses "Dual-Subs", "Dual Subtitles", "Multi-Subs" and "Eng Sub". If you saved Settings before, your copy of the old default is upgraded automatically.
+- **Fix: anime with absolute numbering.** Dubarr now uses Sonarr's own mapping of each search result to episodes, so releases like "Show - 120" are matched to the right episode instead of being rejected as "doesn't include this episode".
+- **New: Search now** on each episode (Series tab → click a show). It searches straight away, ignoring the 7-day wait and the per-check limit.
+- **New: Results** on each searched episode shows every release Sonarr returned and Dubarr's verdict: picked, usable with its score, or rejected with the exact reason.
+- **New:** Settings → Checks and rules → **Reset to default** for the dub pattern.
+
+If you created the "Dubarr - English Audio" custom format in Sonarr with an earlier version, it uses the old pattern. Undo it in Settings → Sonarr profile and create it again to get the new one.
+
+To update: redeploy the stack in Dockhand.
+
 ## v0.7.0 - 2026-12-12
 
 - **Sonarr's own health warnings on the Dashboard:** for example a download client or indexer that's down, or low disk space, with a link to Sonarr's wiki. They're read every 5 minutes and after each check.

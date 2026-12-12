@@ -898,6 +898,10 @@ class Handler(BaseHTTPRequestHandler):
         data = self.read_json()
         values = data.get("settings") or {}
         clear = data.get("clear") or []
+        reset = data.get("reset") or []
+        if not isinstance(reset, list) or any(k not in db.SETTINGS or db.SETTINGS[k].secret for k in reset):
+            raise HttpError(400, "reset takes a list of setting names")
+
         if not isinstance(values, dict) or not isinstance(clear, list):
             raise HttpError(400, "Send {\"settings\": {...}}")
         changes: dict[str, Any] = {}
@@ -918,6 +922,11 @@ class Handler(BaseHTTPRequestHandler):
             saved = self.ctx.settings.set_many(changes)
         except db.SettingError as err:
             raise HttpError(400, str(err)) from None
+        # Resets happen only after every other value was accepted.
+        for key in reset:
+            self.ctx.settings.clear(key)
+        if reset:
+            db.log_activity(self.conn, "settings", f"{me.username} reset to default: {', '.join(sorted(reset))}")
         if saved:
             shown = ", ".join(sorted(saved))
             db.log_activity(self.conn, "settings", f"{me.username} changed settings: {shown}")
@@ -925,7 +934,7 @@ class Handler(BaseHTTPRequestHandler):
             self.ctx.settings.set_state("series_refreshed_at", 0)
         if {"check_interval_hours", "run_at_hour"} & set(saved) and self.ctx.engine is not None:
             self.ctx.engine.reschedule()
-        return {"message": "Saved" if saved else "Nothing to change",
+        return {"message": "Saved" if saved or reset else "Nothing to change",
                 "settings": self.ctx.settings.public()}
 
     def post_test_sonarr(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
@@ -1203,7 +1212,8 @@ class Handler(BaseHTTPRequestHandler):
             raise HttpError(404, "No such series")
         eps = self.conn.execute(
             "SELECT sonarr_episode_id AS id, season_number, episode_number, title, audio_languages_raw, "
-            "audio_class, state, file_quality, last_searched_at, next_search_after, search_count, last_error "
+            "audio_class, state, file_quality, last_searched_at, next_search_after, search_count, last_error, "
+            "EXISTS (SELECT 1 FROM search_results r WHERE r.episode_id = episodes.sonarr_episode_id) AS has_results "
             "FROM episodes WHERE series_id = ? ORDER BY season_number, episode_number", (sid,)).fetchall()
         episodes = []
         for e in eps:
@@ -1225,6 +1235,37 @@ class Handler(BaseHTTPRequestHandler):
         if not n:
             raise HttpError(404, "No such episode" if action == "skip" else "That episode isn't skipped")
         return {"message": "Skipped" if action == "skip" else "Unskipped"}
+
+    def post_episode_search(self, m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Search now: search one episode straight away, ignoring its wait and the per-check limit."""
+        me = self.require_session()
+        self.read_json()
+        eid = int(m.group(1))
+        ep = self.conn.execute("SELECT series_id, state FROM episodes WHERE sonarr_episode_id = ?", (eid,)).fetchone()
+        if ep is None:
+            raise HttpError(404, "No such episode (check the series first)")
+        if ep["state"] not in engine.SEARCH_NOW_STATES:
+            reasons = {"pending": "it already has a find waiting for approval",
+                       "grabbed": "a grab is already on its way", "importing": "a grab is already on its way",
+                       "import_blocked": "a grab is waiting for Import anyway", "skipped": "it's skipped",
+                       "ok": "it already has English audio (or unknown audio, which isn't searched)",
+                       "upgraded": "it already has English audio"}
+            raise HttpError(409, "Can't search this episode now: " + reasons.get(ep["state"], ep["state"]))
+        try:
+            run_id = self.ctx.engine.start_run("manual", int(ep["series_id"]), [eid])
+        except RunBusy:
+            raise HttpError(409, "A check is already running; try again when it finishes") from None
+        db.log_activity(self.conn, "run", f"{me.username} pressed Search now", ep["series_id"], eid)
+        self.send_json(202, {"run_id": run_id})
+        return None
+
+    def get_episode_results(self, m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Every result of the episode's latest search, with Dubarr's verdict."""
+        row = self.conn.execute("SELECT * FROM search_results WHERE episode_id = ?", (int(m.group(1)),)).fetchone()
+        if row is None:
+            return {"searched": False, "results": []}
+        return {"searched": True, "ts": row["ts"], "kind": row["kind"], "total": row["total"],
+                "results": _json.loads(row["results_json"])}
 
     def post_series_skip_season(self, m: re.Match[str], _q: dict[str, str]) -> Any:
         """Skip or unskip a whole season."""
@@ -1376,6 +1417,8 @@ ROUTES: list[tuple[str, re.Pattern[str], Route, str]] = [
     ("POST", _r(r"/api/series/(\d+)/skip-season"), Handler.post_series_skip_season, ADMIN),
     ("POST", _r(r"/api/series/(\d+)/rescan"), Handler.post_series_rescan, ADMIN),
     ("POST", _r(r"/api/episodes/(\d+)/(skip|unskip|retry)"), Handler.post_episode_action, ADMIN),
+    ("POST", _r(r"/api/episodes/(\d+)/search"), Handler.post_episode_search, ADMIN),
+    ("GET", _r(r"/api/episodes/(\d+)/results"), Handler.get_episode_results, USER),
     ("GET", _r(r"/api/sonarr/profiles"), Handler.get_sonarr_profiles, ADMIN),
     ("GET", _r(r"/api/sonarr/changes"), Handler.get_sonarr_changes, ADMIN),
     ("POST", _r(r"/api/sonarr/preview"), Handler.post_sonarr_preview, ADMIN),

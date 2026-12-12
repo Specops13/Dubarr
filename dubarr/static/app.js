@@ -492,8 +492,10 @@
         if (me.role === "admin") {
           if (e.state === "skipped") ac.appendChild(button("Unskip", "sec", async () => { say(await post("/api/episodes/" + e.id + "/unskip")); openSeries(id); }));
           else if (e.audio_class !== "english") ac.appendChild(button("Skip", "sec", async () => { say(await post("/api/episodes/" + e.id + "/skip")); openSeries(id); }));
-          if (["not_found", "failed"].includes(e.state)) ac.appendChild(button("Retry", "sec", async () => { say(await post("/api/episodes/" + e.id + "/retry")); openSeries(id); }));
+          if (["candidate", "not_found", "failed", "unmonitored"].includes(e.state))
+            ac.appendChild(button("Search now", "", () => searchNow(e, id)));
         }
+        if (e.has_results) ac.appendChild(button("Results", "sec", () => showResults(e)));
         tb.appendChild(tr);
       }
       t.appendChild(tb);
@@ -501,6 +503,48 @@
     }
     $("sd-card").scrollIntoView({behavior: "smooth", block: "start"});
   }
+  async function searchNow(e, seriesId) {
+    const r = await post("/api/episodes/" + e.id + "/search");
+    if (r.error) return say(r);
+    toast("Searching " + epCode(e) + "… (Sonarr can take up to a minute)");
+    const wait = async () => {
+      const c = await getJSON("/api/runs/current");
+      if (c.running) return setTimeout(wait, 1500);
+      await openSeries(seriesId);
+      showResults(e);
+      loadPendingCount();
+    };
+    setTimeout(wait, 1500);
+  }
+  async function showResults(e) {
+    const r = await getJSON("/api/episodes/" + e.id + "/results");
+    $("rs-title").textContent = "Search results for " + epCode(e) + (e.title ? " " + e.title : "");
+    const tb = $("rs-list");
+    tb.replaceChildren();
+    if (!r.searched) {
+      $("rs-sub").textContent = "Not searched yet.";
+    } else {
+      const ok = r.results.filter((x) => x.ok).length;
+      $("rs-sub").textContent = (r.kind === "season" ? "Season pack search " : "Searched ") + when(r.ts) + ": Sonarr returned " +
+        r.total + " result" + (r.total === 1 ? "" : "s") + ", " + ok + " usable." +
+        (r.total && !ok ? " If one of these is a dub, its title or Sonarr's languages don't say so; adjust the dub pattern in Settings." : "");
+      if (!r.results.length) emptyRow(tb, 5, "Sonarr returned nothing. Check your indexers in Sonarr.");
+      for (const x of r.results) {
+        const tr = document.createElement("tr");
+        const t = cell(tr, "");
+        t.appendChild(el("div", "mono", x.title || ""));
+        t.appendChild(el("div", "help", [x.indexer, (x.languages || []).join("/"), x.full_season ? "season pack" : ""].filter(Boolean).join(" · ")));
+        cell(tr, x.quality || ""); cell(tr, gb(x.size)); cell(tr, x.protocol === "torrent" && x.seeders != null ? String(x.seeders) : "");
+        const v = cell(tr, x.picked ? "Picked" : x.ok ? "OK, score " + x.score : "Rejected: " + x.reason, x.picked ? "v-picked" : x.ok ? "v-ok" : "v-bad");
+        if (x.ok && x.reason) v.appendChild(el("div", "help", x.reason));
+        if ((x.sonarr_rejections || []).length) v.appendChild(el("div", "help", "Sonarr: " + x.sonarr_rejections.join("; ")));
+        tb.appendChild(tr);
+      }
+    }
+    $("rs").showModal();
+  }
+  $("rs-close").addEventListener("click", () => $("rs").close());
+
   $("sd-close").addEventListener("click", () => { $("sd-card").classList.add("hide"); openSeriesId = null; });
   $("sd-check").addEventListener("click", async () => {
     const r = await post("/api/runs", {series_id: openSeriesId});
@@ -636,6 +680,11 @@
         wrap.appendChild(inp);
       }
       if (help) wrap.appendChild(el("div", "help", help));
+      if (key === "dub_pattern") wrap.appendChild(button("Reset to default", "sec", async () => {
+        const r = await api("PUT", "/api/settings", {reset: ["dub_pattern"]});
+        say(r);
+        if (!r.error && r.settings) renderRules(r.settings);
+      }));
       form.appendChild(wrap);
     }
   }

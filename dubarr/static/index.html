@@ -299,6 +299,12 @@
   <p class="help" id="pv-note">Nothing changes until you press Confirm. This preview works once, for 10 minutes.</p>
   <div class="row mt12"><button id="pv-confirm" type="button">Confirm</button><button id="pv-cancel" type="button" class="sec">Cancel</button></div>
 </dialog>
+<dialog id="rs" class="wide">
+  <h2 id="rs-title">Search results</h2>
+  <p class="help" id="rs-sub"></p>
+  <div class="scroll"><table><thead><tr><th>Release</th><th>Quality</th><th>Size</th><th>Seeders</th><th>Verdict</th></tr></thead><tbody id="rs-list"></tbody></table></div>
+  <div class="row mt12"><button id="rs-close" type="button" class="sec">Close</button></div>
+</dialog>
 <div id="toast" class="toast hide"></div>
 <script src="/static/passkey.js"></script>
 <script src="/static/app.js"></script>

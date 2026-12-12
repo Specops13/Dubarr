@@ -240,6 +240,9 @@ MIGRATIONS: list[Migration] = [
         "CREATE INDEX idx_episodes_search ON episodes(state, next_search_after)"),
     # which Sonarr quality profile each series uses (for the profile check)
     (6, "ALTER TABLE series ADD COLUMN quality_profile_id INTEGER"),
+    # every result of the latest search for each episode, with Dubarr's verdict
+    (7, "CREATE TABLE search_results (episode_id INTEGER PRIMARY KEY, ts TEXT NOT NULL, "
+        "kind TEXT NOT NULL, total INTEGER NOT NULL, results_json TEXT NOT NULL)"),
 ]
 
 
@@ -342,8 +345,16 @@ def _split_sql(script: str) -> list[str]:
 # --------------------------------------------------------------------------
 
 DEFAULT_DUB_PATTERN = (
+    r"\b(dual(?![ ._-]?sub)([ ._-]?audio)?|multi[ ._-]?audio|(eng(lish)?[ ._-]?)?dub(bed|s)?"
+    r"|english[ ._-]?audio|(eng|en|english)[ ._+&/-]+(jpn|jap|ja|japanese)"
+    r"|(jpn|jap|ja|japanese)[ ._+&/-]+(eng|en|english))\b"
+)
+
+# Earlier built-in patterns. A saved copy of one of these is upgraded to the current default
+# at startup, so people who saved Settings before an upgrade get the better pattern too.
+LEGACY_DUB_PATTERNS = (
     r"\b(dual[ ._-]?audio|multi[ ._-]?audio|eng(lish)?[ ._-]?dub(bed)?|dubbed"
-    r"|eng[ ._-]?jpn|jpn[ ._-]?eng|english[ ._-]?audio)\b"
+    r"|eng[ ._-]?jpn|jpn[ ._-]?eng|english[ ._-]?audio)\b",
 )
 
 NOTIFY_EVENTS = (
