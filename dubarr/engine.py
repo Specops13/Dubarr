@@ -935,10 +935,20 @@ class Engine:
         if status == "imported":
             self._set_episodes(f, episode_state)
             self.log("import", f"Sonarr imported {f['release_title']} for {label}", f["series_id"], f["episode_id"])
-            self.notify("imported", {"label": label, "title": f["release_title"], "series_id": f["series_id"]})
+            self.notify("imported", {"label": label, "title": f["release_title"], "series_id": f["series_id"],
+                                     "episode_ids": self._episode_ids(f)})
         else:
             self._set_episodes(f, episode_state, next_search_after=iso(now + FAILED_RETRY_AFTER),
                                last_error=error)
             self.log("fail", f"{f['release_title']} for {label} failed: {error}", f["series_id"], f["episode_id"])
             self.notify("failed", {"label": label, "error": error})
         return 1
+
+
+def imported_audio(client: SonarrClient, series_id: int, episode_ids: list[int]) -> str | None:
+    """Audio languages Sonarr now reports for these episodes' files, e.g. "jpn/eng"."""
+    wanted = {int(e["episodeFileId"]) for e in client.episodes(int(series_id))
+              if int(e.get("id", 0)) in set(episode_ids) and e.get("episodeFileId")}
+    langs = sorted({(f.get("mediaInfo") or {}).get("audioLanguages") or "unknown"
+                    for f in client.episode_files(int(series_id)) if int(f.get("id", 0)) in wanted})
+    return ", ".join(langs) or None

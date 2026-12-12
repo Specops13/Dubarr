@@ -260,6 +260,7 @@
     const r = await getJSON("/api/settings");
     const s = r.settings || {};
     renderRules(s);
+    renderDiscord(s);
     if (!$("set-sonarr-url").dataset.edited) $("set-sonarr-url").value = s.sonarr_url || "";
     $("set-sonarr-key").placeholder = s.sonarr_api_key && s.sonarr_api_key.set
       ? "•••••• saved (type a new key to replace it)" : "From Sonarr > Settings > General";
@@ -646,6 +647,46 @@
     if (!r.error && r.settings) renderRules(r.settings);
   });
 
+  // ---------------------------------------------------------------- Discord settings
+  const DC_EVENTS = [["notify_new_finds", "New finds waiting for approval"], ["notify_grab", "Grab sent to Sonarr"],
+    ["notify_imported", "Dub imported"], ["notify_failed", "Grab or import failed"],
+    ["notify_import_blocked", "Sonarr won't import a dub"], ["notify_sonarr_status", "Sonarr unreachable or back"],
+    ["notify_profile_warning", "Sonarr profile needs a fix"], ["notify_sonarr_changed", "Dubarr changed Sonarr"],
+    ["notify_run_summary", "Summary after every check"]];
+  function renderDiscord(s) {
+    const box = $("dc-events");
+    box.replaceChildren(el("h3", null, "Send an alert for"));
+    for (const [key, label] of DC_EVENTS) {
+      const lab = el("label", "chk");
+      const cb = document.createElement("input"); cb.type = "checkbox"; cb.id = "dc-" + key; cb.checked = !!s[key];
+      lab.appendChild(cb); lab.appendChild(document.createTextNode(" " + label));
+      box.appendChild(lab);
+    }
+    const set = s.discord_webhook_url && s.discord_webhook_url.set;
+    $("dc-url").placeholder = set ? "•••••• saved (paste a new URL to replace it)" : "https://discord.com/api/webhooks/...";
+    $("dc-clear").classList.toggle("hide", !set);
+    if (!$("dc-mention").dataset.edited) $("dc-mention").value = s.discord_mention || "";
+  }
+  $("dc-mention").addEventListener("input", () => { $("dc-mention").dataset.edited = "1"; });
+  function dcResult(r) { $("dc-result").textContent = r.error || r.message || ""; $("dc-result").className = "help " + (r.error ? "err" : "ok"); }
+  $("dc-test").addEventListener("click", async () => {
+    $("dc-result").textContent = "Sending…"; $("dc-result").className = "help";
+    dcResult(await post("/api/settings/test-discord", {discord_webhook_url: $("dc-url").value.trim(), discord_mention: $("dc-mention").value.trim()}));
+  });
+  $("dc-save").addEventListener("click", async () => {
+    const values = {discord_webhook_url: $("dc-url").value.trim(), discord_mention: $("dc-mention").value.trim()};
+    for (const [key] of DC_EVENTS) values[key] = $("dc-" + key).checked;
+    const r = await api("PUT", "/api/settings", {settings: values});
+    say(r);
+    if (!r.error) { $("dc-url").value = ""; delete $("dc-mention").dataset.edited; renderDiscord(r.settings); }
+  });
+  $("dc-clear").addEventListener("click", async () => {
+    if (!confirm("Remove the Discord webhook? Alerts stop until you add one again.")) return;
+    const r = await api("PUT", "/api/settings", {clear: ["discord_webhook_url"]});
+    say(r);
+    if (!r.error) renderDiscord(r.settings);
+  });
+
   const TABS = ["dashboard", "pending", "history", "series", "activity", "settings", "users", "account"];
   function showTab(name) {
     for (const b of document.querySelectorAll("#nav button")) b.classList.toggle("on", b.dataset.tab === name);
@@ -733,6 +774,12 @@
 
   $("sess-revoke").addEventListener("click", async () => { say(await post("/api/account/sessions/revoke-others")); refresh(); });
 
-  refresh().then(() => showTab("dashboard"));
+  // Links from Discord alerts (/#pending etc.) open that tab.
+  function tabFromHash() {
+    const t = location.hash.replace("#", "");
+    return TABS.includes(t) && !(["settings", "users"].includes(t) && me.role !== "admin") ? t : "dashboard";
+  }
+  window.addEventListener("hashchange", () => showTab(tabFromHash()));
+  refresh().then(() => showTab(tabFromHash()));
   setInterval(() => { if (document.visibilityState === "visible") loadPendingCount(); }, 60000);
 })();

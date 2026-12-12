@@ -2,6 +2,30 @@
 
 Install once with the `dubarr-compose.yaml` from any release page. It follows the `latest` image, so to update you just redeploy (pull) the stack in Dockhand.
 
+## v0.6.0 - 2026-12-12
+
+Discord alerts.
+
+- **Settings > Discord alerts:** paste a webhook URL (stored encrypted, never shown again) and an optional mention (`@here`, a role `<@&ID>` or a user `<@ID>`), press **Send test**, and choose which alerts you want.
+- **Alerts:**
+  - new finds waiting for approval (one message per check, up to 10 lines);
+  - grab sent;
+  - dub imported, with the audio Sonarr now reports;
+  - grab or import failed;
+  - Sonarr won't import a dub;
+  - Sonarr unreachable or back;
+  - a Sonarr profile needs a fix;
+  - Dubarr changed Sonarr;
+  - a summary after every check (off by default).
+- Only your chosen mention can ping anyone; text in release titles never can.
+- If `PUBLIC_URL` is set, alerts link straight to the right tab (Pending, History…).
+- Alerts never slow down or stop a check. Dubarr retries when Discord asks it to slow down, and logs alerts that still fail to Activity.
+- Fixes:
+  - the Settings page no longer logs an error when Sonarr isn't set up;
+  - a removed webhook or Sonarr API key now counts as removed.
+
+To update: redeploy the stack in Dockhand.
+
 ## v0.5.0 - 2026-12-11
 
 Sonarr fixes, so dubs aren't refused as "not an upgrade".

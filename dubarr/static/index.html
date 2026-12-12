@@ -148,6 +148,26 @@
     <table><thead><tr><th>When</th><th>Who</th><th>Change</th><th></th></tr></thead><tbody id="sc-list"></tbody></table>
   </section>
   <section class="card">
+    <h2>Discord alerts</h2>
+    <div class="grid2">
+      <div class="form">
+        <label for="dc-url">Webhook URL</label>
+        <input id="dc-url" type="password" autocomplete="off" placeholder="https://discord.com/api/webhooks/...">
+        <p class="help" id="dc-url-help">Discord: channel settings › Integrations › Webhooks › New webhook › Copy URL.</p>
+        <label for="dc-mention">Mention (optional)</label>
+        <input id="dc-mention" placeholder="@here, <@&ROLE_ID> or <@USER_ID>" maxlength="40">
+        <p class="help">Only this mention can ping anyone; text in release titles never can.</p>
+        <div class="row mt12">
+          <button id="dc-test" type="button" class="sec">Send test</button>
+          <button id="dc-save" type="button">Save</button>
+          <button id="dc-clear" type="button" class="link hide">Remove webhook</button>
+        </div>
+        <p class="help" id="dc-result"></p>
+      </div>
+      <div id="dc-events"></div>
+    </div>
+  </section>
+  <section class="card">
     <h2>Sonarr</h2>
     <div class="form">
       <label for="set-sonarr-url">Sonarr URL</label>

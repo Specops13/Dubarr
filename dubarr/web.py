@@ -85,6 +85,7 @@ class WebContext:
     untrusted_proxy: tuple[str, float] | None = None   # (peer IP, when last seen)
     engine: Any = None                                  # engine.Engine (runs, approvals)
     fixer: Any = None                                   # sonarr_fix.Fixer (previews, confirmed writes)
+    notifier: Any = None                                # notify.Notifier (Discord)
 
     def __post_init__(self) -> None:
         if not self.static_files:
@@ -950,6 +951,29 @@ class Handler(BaseHTTPRequestHandler):
         return {"ok": True, "version": status.version,
                 "message": f"Connected to Sonarr {status.version}{name}"}
 
+    def post_test_discord(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Send a test alert, to an unsaved webhook URL if given (admins only)."""
+        from dubarr import notify
+        data = self.read_json()
+        url = str(data.get("discord_webhook_url") or "").strip()
+        mention = data.get("discord_mention")
+        try:
+            if url:
+                url = db.validate_setting("discord_webhook_url", url)
+            if mention is not None:
+                mention = db.validate_setting("discord_mention", mention)
+        except db.SettingError as err:
+            raise HttpError(400, str(err)) from None
+        url = url or self.ctx.settings.get("discord_webhook_url")
+        if not url:
+            raise HttpError(400, "Paste a Discord webhook URL first")
+        mention = self.ctx.settings.get("discord_mention") if mention is None else mention
+        sender = self.ctx.notifier or notify.Notifier(self.ctx.database, self.ctx.settings)
+        error = sender.send(url, notify.build_payload("test", {}, mention, self.ctx.public_url))
+        if error:
+            return {"ok": False, "error": f"Discord didn't accept it: {error}"}
+        return {"ok": True, "message": "Sent. Check your Discord channel."}
+
     # ================================================================ series
 
     def get_series(self, _m: re.Match[str], q: dict[str, str]) -> Any:
@@ -1008,7 +1032,7 @@ class Handler(BaseHTTPRequestHandler):
         last = c.execute("SELECT * FROM runs WHERE finished_at IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
         warnings = []
         reachable = self.ctx.settings.get("sonarr_reachable")
-        if not self.ctx.settings.get("sonarr_url") or not self.ctx.settings.is_set("sonarr_api_key"):
+        if not self.ctx.settings.get("sonarr_url") or not self.ctx.settings.get("sonarr_api_key"):
             warnings.append({"kind": "setup", "message": "Sonarr isn't set up yet. Add its URL and API key in Settings."})
         elif reachable is False:
             warnings.append({"kind": "sonarr", "message": "Dubarr couldn't reach Sonarr last time it tried. "
@@ -1230,7 +1254,10 @@ class Handler(BaseHTTPRequestHandler):
         try:
             return self.ctx.fixer.profiles_view()
         except FixError as err:
-            raise HttpError(err.status, err.message) from None
+            # Not set up or unreachable is a normal state for this page, not a failed request.
+            return {"error": err.message, "profiles": [], "dub_formats": [],
+                    "format_name": self.ctx.settings.get("dub_format_name"),
+                    "min_score": int(self.ctx.settings.get("dub_format_score"))}
 
     def get_sonarr_changes(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
         """Every confirmed Sonarr change, with Undo where possible (admins only)."""
@@ -1330,6 +1357,7 @@ ROUTES: list[tuple[str, re.Pattern[str], Route, str]] = [
     ("GET", _r(r"/api/settings"), Handler.get_settings, ADMIN),
     ("PUT", _r(r"/api/settings"), Handler.put_settings, ADMIN),
     ("POST", _r(r"/api/settings/test-sonarr"), Handler.post_test_sonarr, ADMIN),
+    ("POST", _r(r"/api/settings/test-discord"), Handler.post_test_discord, ADMIN),
     ("GET", _r(r"/api/series"), Handler.get_series, USER),
     ("POST", _r(r"/api/series/(\d+)/watch"), Handler.post_series_watch, ADMIN),
     ("GET", _r(r"/api/status"), Handler.get_status, USER),
