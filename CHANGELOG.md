@@ -2,6 +2,14 @@
 
 Install once with the `dubarr-compose.yaml` from any release page. It follows the `latest` image, so to update you just redeploy (pull) the stack in Dockhand.
 
+## v0.8.1 - 2026-12-12
+
+- **Fix: the dub format Dubarr creates in Sonarr was too strict.** It held two kinds of condition (an English language label and a dub title), and Sonarr only applies a format when a release meets one condition of *each* kind. So a release titled `DUAL` that Sonarr labels Japanese got no score. Dubarr's format now checks only the title against your dub pattern.
+  - If you created "Dubarr - English Audio" before this version, undo it under "Changes Dubarr made in Sonarr" and create it again (or delete the "English audio" condition from it in Sonarr).
+- **New:** under Settings → Sonarr profile, the chosen dub format shows a note when it would miss real dubs, either because it also needs Sonarr's English label or because its title pattern misses a bare "DUAL".
+
+To update: redeploy the stack in Dockhand.
+
 ## v0.8.0 - 2026-12-12
 
 - **Auto-watch** (Settings → Checks and rules, both off by default):

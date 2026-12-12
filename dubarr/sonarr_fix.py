@@ -165,9 +165,14 @@ def check_profiles(client: SonarrClient, conn: sqlite3.Connection, settings: db.
 # Building changes
 # --------------------------------------------------------------------------
 
-def build_custom_format(schema: list[dict[str, Any]], name: str, english_id: int,
-                        dub_pattern: str) -> dict[str, Any]:
-    """A custom format from Sonarr's own templates: English language OR dub title (neither required)."""
+def build_custom_format(schema: list[dict[str, Any]], name: str, dub_pattern: str) -> dict[str, Any]:
+    """A custom format from Sonarr's template with one Release Title condition: the dub pattern.
+
+    Sonarr applies a format only when a release matches at least one condition of
+    *each* condition type, so adding a Language condition would make it require
+    "dub in the title AND Sonarr labels it English". Releases titled just "DUAL"
+    are usually labelled Japanese, so the format matches by title alone.
+    """
     def template(impl: str) -> dict[str, Any]:
         for t in schema:
             if t.get("implementation") == impl:
@@ -188,8 +193,31 @@ def build_custom_format(schema: list[dict[str, Any]], name: str, english_id: int
                 "negate": False, "required": False, "fields": fields}
 
     return {"name": name, "includeCustomFormatWhenRenaming": False, "specifications": [
-        spec("LanguageSpecification", "English audio", english_id),
         spec("ReleaseTitleSpecification", "Dub in title", dub_pattern)]}
+
+
+BARE_DUAL_SAMPLE = "Show S01E01 1080p WEB-DL DUAL AAC2.0 H 264-VARYG"
+
+
+def format_warnings(cf: dict[str, Any], english_id: int) -> list[str]:
+    """Why a dub format may still leave real dubs unscored in Sonarr."""
+    warnings = []
+    specs = [sp for sp in cf.get("specifications") or [] if not sp.get("negate")]
+    if any(sp.get("implementation") == "LanguageSpecification" and _field(sp, "value") == english_id
+           for sp in specs):
+        warnings.append("It needs Sonarr to label the release English. Releases titled just \"DUAL\" are "
+                        "usually labelled Japanese, so Sonarr may still refuse them as \"not an upgrade\".")
+    titles = [_field(sp, "value") for sp in specs if sp.get("implementation") == "ReleaseTitleSpecification"]
+    matched = False
+    for value in titles:
+        try:
+            if isinstance(value, str) and re.search(value, BARE_DUAL_SAMPLE, re.IGNORECASE):
+                matched = True
+        except re.error:
+            continue
+    if titles and not matched:
+        warnings.append("Its title pattern doesn't match releases titled just \"DUAL\" (VARYG style).")
+    return warnings
 
 
 PROFILE_FIELDS = ("upgradeAllowed", "cutoffFormatScore")
@@ -336,11 +364,10 @@ class Fixer:
             return {"nothing_to_do": True, "existing_id": existing["id"],
                     "summary": f"A custom format named '{name}' already exists in Sonarr. Use it in "
                                "Set score in profiles instead of creating another."}
-        english = english_language_id(client.languages())
-        body = build_custom_format(client.custom_format_schema(), name, english,
-                                   str(self.settings.get("dub_pattern")))
-        return {"summary": f"Create a custom format '{name}' in Sonarr that matches releases Sonarr "
-                           "parses as English, or whose title matches your dub pattern.",
+        body = build_custom_format(client.custom_format_schema(), name, str(self.settings.get("dub_pattern")))
+        return {"summary": f"Create a custom format '{name}' in Sonarr that matches releases whose title "
+                           "matches your dub pattern (Dual Audio, DUAL, English Dub, JA+EN and similar), "
+                           "however Sonarr labels their language.",
                 "lines": [{"field": "New custom format", "before": "", "after": name}],
                 "body": body, "_data": {"body": body, "name": name}}
 
@@ -627,7 +654,8 @@ class Fixer:
         except SonarrError as err:
             raise FixError(err.message, 502) from None
         self.settings.set_state("profile_check", {"at": self.clock(), "rows": [r.as_dict() for r in rows]})
-        dub = [{"id": cf["id"], "name": cf["name"]} for cf in formats if is_dub_format(cf, english)]
+        dub = [{"id": cf["id"], "name": cf["name"], "warnings": format_warnings(cf, english)}
+               for cf in formats if is_dub_format(cf, english)]
         return {"profiles": [r.as_dict() for r in rows], "dub_formats": dub,
                 "format_name": self.settings.get("dub_format_name"),
                 "min_score": int(self.settings.get("dub_format_score"))}

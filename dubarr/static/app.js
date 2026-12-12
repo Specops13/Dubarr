@@ -612,12 +612,24 @@
     }
     const sel = $("sp-format");
     sel.replaceChildren();
-    for (const f of r.dub_formats || []) { const o = document.createElement("option"); o.value = f.id; o.textContent = f.name; sel.appendChild(o); }
+    formatWarnings = {};
+    for (const f of r.dub_formats || []) {
+      const o = document.createElement("option"); o.value = f.id; o.textContent = f.name; sel.appendChild(o);
+      formatWarnings[f.id] = f.warnings || [];
+    }
+    showFormatWarn();
     if (!(r.dub_formats || []).length) { const o = document.createElement("option"); o.value = ""; o.textContent = "No dub format yet: create one first"; sel.appendChild(o); }
     if (!$("sp-score").value) $("sp-score").value = r.min_score || 100;
     if (!$("sp-name").value) $("sp-name").value = r.format_name || "Dubarr - English Audio";
     loadChanges();
   }
+  let formatWarnings = {};
+  function showFormatWarn() {
+    const w = formatWarnings[$("sp-format").value] || [];
+    $("sp-format-warn").textContent = w.length ? "Note: " + w.join(" ") + " Creating Dubarr's format and scoring it too fixes that." : "";
+    $("sp-format-warn").classList.toggle("hide", !w.length);
+  }
+  $("sp-format").addEventListener("change", showFormatWarn);
   async function loadChanges() {
     const r = await getJSON("/api/sonarr/changes");
     const tb = $("sc-list");

@@ -130,6 +130,7 @@
         <h3>Set score in profiles</h3>
         <label for="sp-format">Dub format</label>
         <select id="sp-format"></select>
+        <div id="sp-format-warn" class="rej hide"></div>
         <label for="sp-score">Score</label>
         <input id="sp-score" type="number" min="1" max="100000">
         <label class="chk"><input type="checkbox" id="sp-upgrades" checked> Turn on upgrades if they're off</label>
@@ -138,7 +139,7 @@
       </div>
       <div class="form">
         <h3>Create dub format</h3>
-        <p class="help">Adds a custom format to Sonarr that matches releases Sonarr reads as English, or whose title matches your dub pattern. Only needed if you have no English or dual-audio format yet.</p>
+        <p class="help">Adds a custom format to Sonarr that matches releases whose title matches your dub pattern (Dual Audio, DUAL, English Dub, JA+EN…), however Sonarr labels their language. Use it if your own format misses some dubs (see the note under Dub format).</p>
         <label for="sp-name">Name</label>
         <input id="sp-name" maxlength="80">
         <div class="mt12"><button id="sp-create" type="button" class="sec">Preview new format</button></div>

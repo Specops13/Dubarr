@@ -64,7 +64,7 @@ class CheckTests(FixCase):
         self.assertFalse(r["ready"])
         self.assertEqual(r["reason"], "upgrades are off; no English or dual-audio format with a score; "
                                       "upgrade-until score is 0, below 100")
-        self.assertEqual(rows["dub_formats"], [{"id": 1, "name": "Anime Dual Audio"}])
+        self.assertEqual([(f["id"], f["name"]) for f in rows["dub_formats"]], [(1, "Anime Dual Audio")])
         p = self.fake.state["qualityprofiles"][0]
         p["upgradeAllowed"], p["cutoffFormatScore"], p["formatItems"][0]["score"] = True, 2000, 2000
         r = self.fixer.profiles_view()["profiles"][0]
@@ -90,14 +90,41 @@ class CheckTests(FixCase):
         self.assertFalse(self.settings.get("profile_check")["rows"][0]["ready"])
 
 
+class FormatWarningTests(FixCase):
+    def test_users_format_from_screenshot(self) -> None:
+        """Dual Audio Tag + English Dub Tag (titles) + Language: English: needs BOTH a title tag and the label."""
+        cf = {"name": "Language: English Dubbed", "specifications": [
+            {"name": "Dual Audio Tag", "implementation": "ReleaseTitleSpecification", "negate": False,
+             "fields": [{"name": "value", "value": r"\bdual[ ._-]?audio\b"}]},
+            {"name": "English Dub Tag", "implementation": "ReleaseTitleSpecification", "negate": False,
+             "fields": [{"name": "value", "value": r"\beng(lish)?[ ._-]?dub(bed)?\b"}]},
+            {"name": "Language: English", "implementation": "LanguageSpecification", "negate": False,
+             "fields": [{"name": "value", "value": 1}, {"name": "exceptLanguage", "value": False}]}]}
+        w = sonarr_fix.format_warnings(cf, 1)
+        self.assertEqual(len(w), 2)
+        self.assertIn("label the release English", w[0])
+        self.assertIn("doesn't match releases titled just", w[1])
+
+    def test_dubarr_format_has_no_warnings(self) -> None:
+        body = sonarr_fix.build_custom_format(self.fake.state["customformat_schema"], "x", db.DEFAULT_DUB_PATTERN)
+        self.assertEqual(sonarr_fix.format_warnings(body, 1), [])
+
+    def test_shown_in_profiles_view(self) -> None:
+        fmt = self.fixer.profiles_view()["dub_formats"][0]
+        self.assertEqual(fmt["name"], "Anime Dual Audio")
+        self.assertEqual(len(fmt["warnings"]), 1)                     # "dual[ ._-]?audio" misses bare DUAL
+
+
 class CreateFormatTests(FixCase):
     def test_preview_then_confirm(self) -> None:
         out = self.preview("create_custom_format")
         body = out["body"]
         self.assertEqual(body["name"], "Dubarr - English Audio")
-        lang, title = body["specifications"]
-        self.assertEqual((lang["implementation"], lang["required"], lang["negate"]), ("LanguageSpecification", False, False))
-        self.assertEqual(next(f["value"] for f in lang["fields"] if f["name"] == "value"), 1)   # English id from Sonarr
+        # One condition type only: Sonarr needs one match of EACH type, so a Language condition
+        # would turn this into "dub title AND labelled English" and miss "DUAL" releases.
+        (title,) = body["specifications"]
+        self.assertEqual((title["implementation"], title["required"], title["negate"]),
+                         ("ReleaseTitleSpecification", False, False))
         self.assertEqual(next(f["value"] for f in title["fields"] if f["name"] == "value"), db.DEFAULT_DUB_PATTERN)
         self.assertEqual(self.fake.writes, [])                                  # preview writes nothing
         res = self.confirm(out["confirm_token"])
