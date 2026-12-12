@@ -1,6 +1,12 @@
 # Changelog
 
-Each release has a `dubarr-compose.yaml` on its GitHub release page: paste it into a Dockhand stack and deploy.
+Install once with the `dubarr-compose.yaml` from any release page. It follows the `latest` image, so to update you just redeploy (pull) the stack in Dockhand.
+
+## v0.2.1 - 2026-12-11
+
+- The Dockhand compose file now follows the `latest` image and pulls on every deploy, so updating is just a redeploy in Dockhand. No more pasting a new file for each release.
+- **One last paste:** if you installed from an earlier release's file (it was pinned to that version), paste this release's `dubarr-compose.yaml` over it once and redeploy. After that, redeploying always gets the newest release.
+- To stay on a specific version, set `DUBARR_VERSION` (for example `0.2.1`) as a stack variable.
 
 ## v0.2.0 - 2026-12-11
 

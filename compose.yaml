@@ -1,13 +1,14 @@
 # Dubarr stack for Dockhand.
 #
-# Easiest: download dubarr-compose.yaml from the latest GitHub release
-# (https://github.com/Specops13/Dubarr/releases/latest), paste it into a new Dockhand
-# stack, set WEB_PASSWORD, deploy. That file is this one with the version pinned.
+# Paste this into a new Dockhand stack once, set WEB_PASSWORD, deploy.
+# To update later, just redeploy (pull) the stack: it always pulls the newest release
+# (the "latest" tag). To stay on one version, set DUBARR_VERSION, e.g. 0.2.1.
 # The ${...} values can be set as Dockhand stack variables; nothing secret needs to
 # live in this file.
 services:
   dubarr:
     image: ghcr.io/specops13/dubarr:${DUBARR_VERSION:-latest}
+    pull_policy: always           # every redeploy fetches the newest image
     container_name: dubarr
     restart: unless-stopped
     ports:

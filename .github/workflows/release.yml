@@ -74,7 +74,7 @@ jobs:
           WEB_PASSWORD: release-check-123
         run: |
           python3 scripts/release_compose.py "${{ steps.v.outputs.version }}" > dubarr-compose.yaml
-          docker compose -f dubarr-compose.yaml up -d
+          DUBARR_VERSION="${{ steps.v.outputs.version }}" docker compose -f dubarr-compose.yaml up -d
           for i in $(seq 1 30); do
             [ "$(docker inspect -f '{{.State.Health.Status}}' dubarr)" = healthy ] && break; sleep 2
           done
@@ -92,14 +92,17 @@ jobs:
           [ -s notes.md ] || { echo "CHANGELOG.md has no section for v$v"; exit 1; }
           cat >> notes.md <<NOTES
 
-          ## Deploy in Dockhand
+          ## Update
 
-          1. Download **dubarr-compose.yaml** below.
-          2. In Dockhand, create a stack (or open your existing Dubarr stack) and paste the whole file in.
-          3. Set \`WEB_PASSWORD\` the first time (in the file or as a stack variable). Also set \`PUBLIC_URL\` and \`TRUSTED_PROXIES\` if you use Caddy.
-          4. Deploy. Your data is kept in the \`dubarr_data\` volume across upgrades.
+          Already running Dubarr from the latest-tag compose file? Redeploy (pull) the stack in Dockhand. That's all.
 
-          Image: \`ghcr.io/specops13/dubarr:$v\`
+          ## First install
+
+          1. Download **dubarr-compose.yaml** below and paste it into a new Dockhand stack.
+          2. Set \`WEB_PASSWORD\` (in the file or as a stack variable). Also set \`PUBLIC_URL\` and \`TRUSTED_PROXIES\` if you use Caddy.
+          3. Deploy. Your data is kept in the \`dubarr_data\` volume across updates.
+
+          Images: \`ghcr.io/specops13/dubarr:latest\` and \`ghcr.io/specops13/dubarr:$v\`
           NOTES
           gh release create "v$v" dubarr-compose.yaml --target "$GITHUB_SHA" \
             --title "Dubarr $v" --notes-file notes.md --latest

@@ -11,7 +11,7 @@ Self-hosted web app that watches the Sonarr anime series you pick, finds episode
 3. Set `WEB_PASSWORD` (your first admin password; change it in the app afterwards). If you use Caddy, also set `PUBLIC_URL` (your HTTPS address, needed for passkeys) and `TRUSTED_PROXIES` (Caddy's IP). You can edit the file or use Dockhand stack variables.
 4. Deploy, open `http://<docker-host>:8191` and sign in as `admin`.
 
-To upgrade, paste the newer release's `dubarr-compose.yaml` over the old one and redeploy. Your data lives in the `dubarr_data` volume and is kept.
+To update, redeploy (pull) the stack in Dockhand: the file follows the `latest` image and pulls on every deploy. Your data lives in the `dubarr_data` volume and is kept. To stay on one version, set `DUBARR_VERSION` (for example `0.2.1`).
 
 Other optional settings: `SONARR_URL` and `SONARR_API_KEY` (both can be set in the app), `TZ` (default `America/New_York`), `DUBARR_PORT` (default `8191`).
 
@@ -46,6 +46,6 @@ python3 -m unittest discover -s tests -v # run the tests
 docker compose -f compose.yaml -f compose.build.yaml up -d --build   # build and run the container locally
 ```
 
-Releasing: add a section to `CHANGELOG.md`, raise `__version__` in `dubarr/__init__.py`, and push to `main`. GitHub Actions runs the tests, tags `vX.Y.Z`, publishes `ghcr.io/specops13/dubarr:X.Y.Z` (amd64 and arm64), checks it starts, and creates the release with `dubarr-compose.yaml` attached.
+Releasing: add a section to `CHANGELOG.md`, raise `__version__` in `dubarr/__init__.py`, and push to `main`. GitHub Actions runs the tests, tags `vX.Y.Z`, publishes `ghcr.io/specops13/dubarr:X.Y.Z` and `:latest` (amd64 and arm64), checks it starts, and creates the release with `dubarr-compose.yaml` attached.
 
 Passkeys can be tried locally at `http://localhost:8191` (browsers allow `localhost` without HTTPS).
