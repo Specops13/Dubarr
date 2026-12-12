@@ -85,8 +85,14 @@ class RunTests(EngineCase):
         self.assertIn("title: Dual Audio", dual["reason"])
         series = dict(self.conn.execute("SELECT * FROM series WHERE sonarr_id = 1").fetchone())
         self.assertEqual((series["english_files"], series["missing_english_files"], series["unknown_files"]), (1, 2, 1))
-        # Only the two grabs were written to Sonarr.
+        # Only the two grabs were written to Sonarr. Each names the series, and the
+        # single-episode grab also the episode (the pack lets Sonarr map its episodes).
         self.assertEqual([w["path"] for w in self.fake.writes], ["/api/v3/release"] * 2)
+        bodies = {w["body"]["guid"]: w["body"] for w in self.fake.writes}
+        self.assertEqual(bodies["guid-1002-dual"], {"guid": "guid-1002-dual", "indexerId": 1,
+                                                    "seriesId": 1, "episodeId": 1002})
+        self.assertNotIn("episodeId", bodies["guid-dm-s1-dual"])
+        self.assertIn("seriesId", bodies["guid-dm-s1-dual"])
         self.assertEqual([e for e, _ in self.events].count("grab"), 2)
 
     def test_second_run_respects_cooldowns(self) -> None:
@@ -191,14 +197,14 @@ class ApprovalTests(EngineCase):
             self.engine.approve(self.find["id"], "admin")
 
     def test_stale_find_searches_again(self) -> None:
-        self.now += timedelta(minutes=31)
+        self.now += timedelta(minutes=26)
         self.fake.state["releases"]["episode:1002"][0]["guid"] = "guid-1002-dual-v2"
         self.engine.approve(self.find["id"], "admin")
         self.assertEqual(self.engine.process_approval(self.find["id"], self.client()), "grabbed")
         self.assertEqual(self.grabs(), ["guid-1002-dual-v2"])
 
     def test_stale_find_gone(self) -> None:
-        self.now += timedelta(minutes=31)
+        self.now += timedelta(minutes=26)
         self.fake.state["releases"]["episode:1002"] = self.fake.state["releases"]["episode:1002"][1:]
         self.engine.approve(self.find["id"], "admin")
         self.assertEqual(self.engine.process_approval(self.find["id"], self.client()), "expired")

@@ -2,6 +2,15 @@
 
 Install once with the `dubarr-compose.yaml` from any release page. It follows the `latest` image, so to update you just redeploy (pull) the stack in Dockhand.
 
+## v0.8.2 - 2026-12-12
+
+- **Fix: grabbing a release Sonarr lists as "Unknown Series" failed.** Some dual-audio releases use a title Sonarr can't match to the show, so Sonarr didn't know which series or episode the grab was for and refused it. Dubarr now always tells Sonarr the series, and the episode for single-episode releases, the same way Sonarr's own interactive search does when you pick the series by hand. The Grab anyway preview for these releases reminds you to check the title really is the right show.
+  - A find that already failed can be sent again with **Grab anyway**.
+- **Fix:** when Sonarr refused a request with a 404 and its own reason (for example "release not in cache"), Dubarr showed "check the URL" instead. It now shows Sonarr's reason, and keeps the URL hint for a real wrong address.
+- **Fix:** an approved find older than 25 minutes is searched again before grabbing (was 30). Sonarr forgets search results after 30 minutes, so a grab at the edge could fail.
+
+To update: redeploy the stack in Dockhand.
+
 ## v0.8.1 - 2026-12-12
 
 - **Fix: the dub format Dubarr creates in Sonarr was too strict.** It held two kinds of condition (an English language label and a dub title), and Sonarr only applies a format when a release meets one condition of *each* kind. So a release titled `DUAL` that Sonarr labels Japanese got no score. Dubarr's format now checks only the title against your dub pattern.

@@ -20,6 +20,19 @@ class ClientCase(unittest.TestCase):
         self.fake.stop()
 
 
+class NotFoundMessageTests(ClientCase):
+    def test_bare_404_points_at_the_url(self) -> None:
+        with self.assertRaises(SonarrError) as ctx:
+            self.client.request("GET", "/no-such-route")
+        self.assertIn("Check the URL", ctx.exception.message)
+
+    def test_404_with_sonarr_reason_shows_the_reason(self) -> None:
+        with self.assertRaises(SonarrError) as ctx:
+            self.client.grab("no-such-guid", 1)
+        self.assertEqual(ctx.exception.message, "Sonarr answered 404: Couldn't find requested release "
+                                                 "in cache, try searching again")
+
+
 class ReadTests(ClientCase):
     def test_status_and_reads(self) -> None:
         st = self.client.system_status()
@@ -116,10 +129,13 @@ class WriteGateTests(ClientCase):
     def test_automatic_writes(self) -> None:
         self.client.episode_releases(1002)
         self.client.grab("guid-1002-dual", 1)
+        self.client.grab("guid-1002-dual", 1, 1, 1002)
         cmd = self.client.rescan_series(1)
         self.assertEqual(cmd["name"], "RescanSeries")
         self.assertEqual([(w["method"], w["path"], w["body"]) for w in self.fake.writes], [
             ("POST", "/api/v3/release", {"guid": "guid-1002-dual", "indexerId": 1}),
+            ("POST", "/api/v3/release", {"guid": "guid-1002-dual", "indexerId": 1,
+                                         "seriesId": 1, "episodeId": 1002}),
             ("POST", "/api/v3/command", {"name": "RescanSeries", "seriesId": 1})])
 
     def test_other_writes_need_a_confirmed_preview(self) -> None:

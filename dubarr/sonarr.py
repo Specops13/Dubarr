@@ -161,9 +161,6 @@ class SonarrClient:
     def _http_message(self, err: urllib.error.HTTPError) -> str:
         if err.code == 401:
             return "Sonarr refused the API key (401). Copy it again from Sonarr > Settings > General."
-        if err.code == 404:
-            return (f"Sonarr at {self.base_url} answered 404. Check the URL, including any "
-                    "URL base you set in Sonarr (for example http://host:8989/sonarr).")
         detail = ""
         try:
             body = json.loads(err.read().decode("utf-8", "replace") or "null")
@@ -173,6 +170,10 @@ class SonarrClient:
                 detail = "; ".join(str(b.get("errorMessage", "")) for b in body if b.get("errorMessage"))
         except (ValueError, OSError):
             pass
+        if err.code == 404 and detail.replace(" ", "").lower() in ("", "notfound"):
+            # No Sonarr message: most likely the wrong address or URL base, not Sonarr itself.
+            return (f"Sonarr at {self.base_url} answered 404. Check the URL, including any "
+                    "URL base you set in Sonarr (for example http://host:8989/sonarr).")
         text = f"Sonarr answered {err.code}"
         return f"{text}: {detail[:300]}" if detail else text
 
@@ -278,9 +279,20 @@ class SonarrClient:
 
     # ------------------------------------------------------------ automatic writes
 
-    def grab(self, guid: str, indexer_id: int) -> Any:
-        """POST /release: tell Sonarr to download a release from its recent search."""
-        return self.request("POST", "/release", body={"guid": guid, "indexerId": int(indexer_id)})
+    def grab(self, guid: str, indexer_id: int, series_id: int | None = None,
+             episode_id: int | None = None) -> Any:
+        """POST /release: tell Sonarr to download a release from its recent search.
+
+        ``series_id``/``episode_id`` tell Sonarr which show the release is for when it
+        couldn't match the release title itself ("Unknown Series"); Sonarr ignores them
+        when it did match. ``episode_id`` is only sent for single-episode releases.
+        """
+        body: dict[str, Any] = {"guid": guid, "indexerId": int(indexer_id)}
+        if series_id is not None:
+            body["seriesId"] = int(series_id)
+        if episode_id is not None:
+            body["episodeId"] = int(episode_id)
+        return self.request("POST", "/release", body=body)
 
     def rescan_series(self, series_id: int) -> dict[str, Any]:
         """POST /command RescanSeries: re-read files (and audio info) for a series."""
@@ -315,8 +327,9 @@ class SonarrClient:
         return self.request("POST", "/command", body={"name": "ManualImport",
                                                       "importMode": "auto", "files": files})
 
-    def grab_anyway(self, guid: str, indexer_id: int, *,
+    def grab_anyway(self, guid: str, indexer_id: int, series_id: int | None = None,
+                    episode_id: int | None = None, *,
                     confirmed: ConfirmedWrite | None = None) -> Any:
         """POST /release for a release Sonarr marked rejected (needs a confirmed preview)."""
         self._confirmed(confirmed, "grab_anyway")
-        return self.grab(guid, indexer_id)
+        return self.grab(guid, indexer_id, series_id, episode_id)

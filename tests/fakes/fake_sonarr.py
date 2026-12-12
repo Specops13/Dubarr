@@ -204,6 +204,12 @@ class _Handler(BaseHTTPRequestHandler):
         for key, releases in st["releases"].items():
             for rel in releases:
                 if rel["guid"] == body.get("guid") and rel["indexerId"] == body.get("indexerId"):
+                    # Like Sonarr: a release whose title it couldn't match to a series can only
+                    # be grabbed when the caller says which episode or series it is for.
+                    if "Unknown Series" in (rel.get("rejections") or []) and not (
+                            body.get("episodeId") or body.get("seriesId")):
+                        return (404, {"message": "Unable to find matching series and episodes, "
+                                                 "will need to be manually provided"})
                     download_id = f"DL{self.sonarr.new_id()}"
                     parts = key.split(":")
                     if parts[0] == "episode":
@@ -219,7 +225,7 @@ class _Handler(BaseHTTPRequestHandler):
                             "downloadId": download_id, "eventType": "grabbed",
                             "data": {"indexer": rel["indexer"], "guid": rel["guid"]}})
                     self.sonarr.grabbed.append({"guid": rel["guid"], "downloadId": download_id,
-                                                "episodeIds": episode_ids})
+                                                "episodeIds": episode_ids, "body": dict(body)})
                     return (200, rel)
         return (404, {"message": "Couldn't find requested release in cache, try searching again"})
 

@@ -450,8 +450,12 @@ class Fixer:
         f = self._find(params.get("find_id"), ("pending", "expired", "failed"))
         reasons = json.loads(f["sonarr_rejections_json"] or "[]")
         label = self.engine.find_label(f["id"]) if self.engine else f["release_title"]
-        return {"summary": f"Send {f['release_title']} to Sonarr for {label} even though Sonarr rejects it. "
-                           "Sonarr may still refuse to import it; then use Import anyway.",
+        summary = (f"Send {f['release_title']} to Sonarr for {label} even though Sonarr rejects it. "
+                   "Sonarr may still refuse to import it; then use Import anyway.")
+        if "Unknown Series" in reasons:
+            summary += (" Sonarr couldn't match this release's title to the show, so Dubarr tells Sonarr "
+                        "which series and episode it is for. Check the title really is this show first.")
+        return {"summary": summary,
                 "lines": [{"field": "Sonarr's reason", "before": r, "after": ""} for r in reasons]
                          or [{"field": "Release", "before": "", "after": f["release_title"]}],
                 "_data": {"find_id": f["id"]}}
@@ -576,7 +580,8 @@ class Fixer:
             raise FixError("The release is no longer offered by the indexer; the episode will be searched "
                            "again" if fresh == "expired" else "Couldn't search again; try in a minute", 409)
         cw = _issue_confirmed_write("grab_anyway", user_id)
-        ok = self.engine.grab(client, f["id"], send=lambda guid, idx: client.grab_anyway(guid, idx, confirmed=cw))
+        ok = self.engine.grab(client, f["id"], send=lambda guid, idx, sid, eid: client.grab_anyway(
+            guid, idx, sid, eid, confirmed=cw))
         if not ok:
             row = self.conn.execute("SELECT error FROM finds WHERE id = ?", (f["id"],)).fetchone()
             raise FixError(f"Sonarr refused the grab: {row[0]}", 502)

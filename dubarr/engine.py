@@ -24,7 +24,9 @@ from dubarr.sonarr import SonarrClient, SonarrError
 log = logging.getLogger("dubarr.engine")
 
 SERIES_REFRESH_EVERY = 300          # seconds (at most once per 5 minutes)
-RESEARCH_AFTER = timedelta(minutes=30)
+# Sonarr keeps search results for 30 minutes; search again a little before that so a
+# grab never lands just after Sonarr has forgotten the release.
+RESEARCH_AFTER = timedelta(minutes=25)
 FAILED_RETRY_AFTER = timedelta(days=1)
 TRACKER_GIVE_UP = timedelta(hours=48)
 BACKOFF_AFTER_SEARCHES = 10
@@ -810,7 +812,7 @@ class Engine:
                           (state, *extra.values(), *ids))
 
     def grab(self, client: SonarrClient, find_id: int,
-             send: Callable[[str, int], Any] | None = None) -> bool:
+             send: Callable[..., Any] | None = None) -> bool:
         """Send a grab to Sonarr for a find; True when Sonarr accepted it.
 
         ``send`` replaces the plain grab (sonarr_fix passes its confirmed Grab anyway).
@@ -818,7 +820,9 @@ class Engine:
         f = self.conn.execute("SELECT * FROM finds WHERE id = ?", (find_id,)).fetchone()
         now = iso(self.now())
         try:
-            (send or client.grab)(f["guid"], int(f["indexer_id"]))
+            ids = json.loads(f["episode_ids_json"] or "[]") or [f["episode_id"]]
+            single = None if (len(ids) > 1 or f["full_season"]) else int(ids[0])
+            (send or client.grab)(f["guid"], int(f["indexer_id"]), int(f["series_id"]), single)
         except SonarrError as err:
             self.conn.execute("UPDATE finds SET status = 'failed', error = ?, resolved_at = ? WHERE id = ?",
                               (err.message, now, find_id))

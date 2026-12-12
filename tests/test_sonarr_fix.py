@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 
 from dubarr import db, engine, sonarr_fix
 from dubarr.engine import Engine
-from dubarr.sonarr import SonarrClient
+from dubarr.sonarr import SonarrClient, SonarrError
 from dubarr.sonarr_fix import FixError, Fixer
 from fakes.fake_sonarr import FakeSonarr, queue_item
 from test_web import ServerCase
@@ -257,12 +257,35 @@ class GrabAndImportTests(FixCase):
         self.assertEqual(out["lines"][0]["before"], "Not an upgrade for existing episode file(s)")
         self.assertEqual(self.fake.writes, [])
         self.confirm(out["confirm_token"])
-        self.assertEqual(self.fake.writes[0]["body"], {"guid": "guid-1002-dual", "indexerId": 1})
+        self.assertEqual(self.fake.writes[0]["body"], {"guid": "guid-1002-dual", "indexerId": 1,
+                                                       "seriesId": 1, "episodeId": 1002})
         status = self.conn.execute("SELECT status FROM finds WHERE id = ?", (f["id"],)).fetchone()[0]
         self.assertEqual(status, "grabbed")
         self.assertEqual(self.fixer.changes()[0]["action"], "grab_anyway")
         with self.assertRaises(FixError):
             self.preview("grab_anyway", find_id=f["id"])          # already grabbed
+
+    def test_grab_anyway_unknown_series(self) -> None:
+        """Sonarr couldn't tie the title to the show: the grab must name the series and episode."""
+        for rel in self.fake.state["releases"]["episode:1002"]:
+            rel["rejected"], rel["rejections"] = True, ["Unknown Series"]
+        self.engine.run("manual", 1)
+        f = dict(self.conn.execute("SELECT * FROM finds WHERE episode_id = 1002").fetchone())
+        out = self.preview("grab_anyway", find_id=f["id"])
+        self.assertIn("couldn't match this release's title", out["summary"])
+        self.confirm(out["confirm_token"])
+        self.assertEqual(self.fake.grabbed[0]["body"]["episodeId"], 1002)
+        status, error = self.conn.execute("SELECT status, error FROM finds WHERE id = ?", (f["id"],)).fetchone()
+        self.assertEqual((status, error), ("grabbed", None))
+
+    def test_fake_refuses_unknown_series_without_ids(self) -> None:
+        """Guards the test above: the old body (guid + indexer only) is refused like real Sonarr does."""
+        for rel in self.fake.state["releases"]["episode:1002"]:
+            rel["rejected"], rel["rejections"] = True, ["Unknown Series"]
+        with self.assertRaises(SonarrError) as ctx:
+            SonarrClient(self.fake.url, "test", retry_delays=()).request(
+                "POST", "/release", body={"guid": "guid-1002-dual", "indexerId": 1})
+        self.assertIn("Unable to find matching series", ctx.exception.message)
 
     def test_import_anyway(self) -> None:
         f = self.find_for(rejected=False)
