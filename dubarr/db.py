@@ -23,7 +23,7 @@ SERIES_TYPES = ("anime", "standard", "daily")
 AUDIO_CLASSES = ("english", "no_english", "unknown")
 EPISODE_STATES = (
     "ok", "candidate", "searching", "pending", "grabbed", "importing",
-    "import_blocked", "upgraded", "not_found", "skipped", "failed",
+    "import_blocked", "upgraded", "not_found", "skipped", "failed", "unmonitored",
 )
 FIND_STATUSES = (
     "pending", "approved", "rejected", "grabbed", "import_blocked",
@@ -414,6 +414,7 @@ SETTINGS: dict[str, SettingDef] = {
     "require_approval": SettingDef("bool", True),
     "prefer_dual_audio": SettingDef("bool", True),
     "search_unknown": SettingDef("bool", False),
+    "skip_unmonitored": SettingDef("bool", True),
     "allow_lower_quality": SettingDef("bool", False),
     "blocked_qualities": SettingDef("list", ["CAM", "TELESYNC", "Unknown"]),
     "max_size_gb_per_episode": SettingDef("float", 8.0, min=0.1, max=1000),
@@ -431,7 +432,7 @@ SETTINGS: dict[str, SettingDef] = {
 
 # Internal state kept in the settings table but not editable from the UI.
 STATE_KEYS = {"next_run_at", "last_run_at", "sonarr_reachable", "series_refreshed_at",
-              "profile_check", "profile_warned"}
+              "profile_check", "profile_warned", "sonarr_health"}
 
 
 def validate_setting(key: str, value: Any) -> Any:

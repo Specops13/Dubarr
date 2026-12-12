@@ -276,15 +276,32 @@ class Engine:
             self.stop.wait(TICK_SECONDS)
 
     def tick(self) -> None:
-        """One scheduler pass: expire old finds, track grabs, start a due run."""
+        """One scheduler pass: expire old finds, track grabs, read Sonarr health, start a due run."""
         self.expire_pending()
         self.track()
+        self.refresh_health()
         due = parse(self.settings.get("next_run_at"))
         if due is not None and self.now() >= due and not self._run_lock.locked():
             try:
                 self.run("schedule")
             except RunBusy:
                 pass
+
+    def refresh_health(self, client: SonarrClient | None = None, force: bool = False) -> list[dict[str, Any]] | None:
+        """Read Sonarr's own health warnings and errors, at most every 5 minutes."""
+        state = self.settings.get("sonarr_health") or {}
+        if not force and self.now().timestamp() - float(state.get("at") or 0) < SERIES_REFRESH_EVERY:
+            return None
+        try:
+            client = client or self.client_factory()
+            items = client.health()
+        except SonarrError:
+            return None
+        keep = [{"type": str(h.get("type", "")).lower(), "source": str(h.get("source") or ""),
+                 "message": str(h.get("message") or "")[:300], "wiki": str(h.get("wikiUrl") or "")}
+                for h in items if isinstance(h, dict) and str(h.get("type", "")).lower() in ("warning", "error")]
+        self.settings.set_state("sonarr_health", {"at": self.now().timestamp(), "items": keep})
+        return keep
 
     def reschedule(self, keep_if_set: bool = False) -> datetime:
         """Work out and store the next scheduled run."""
@@ -406,6 +423,7 @@ class Engine:
         p.phase = "searching"
         ids = [s["sonarr_id"] for s in series]
         self.search_candidates(client, p, ids)
+        self.refresh_health(client, force=True)
         if self.after_run is not None:
             p.phase = "checking Sonarr profiles"
             try:
@@ -432,6 +450,8 @@ class Engine:
         files = {int(f["id"]): f for f in client.episode_files(sid) if isinstance(f, dict)}
         episodes = [e for e in client.episodes(sid) if isinstance(e, dict)]
         search_unknown = bool(self.settings.get("search_unknown"))
+        skip_unmonitored = bool(self.settings.get("skip_unmonitored"))
+        series_monitored = bool(s["monitored"])
         counts = {"english": 0, "no_english": 0, "unknown": 0}
         now = iso(self.now())
         with db.transaction(self.conn):
@@ -447,7 +467,8 @@ class Engine:
                 old = self.conn.execute("SELECT * FROM episodes WHERE sonarr_episode_id = ?",
                                         (int(ep["id"]),)).fetchone()
                 needs_dub = audio_class == "no_english" or (audio_class == "unknown" and search_unknown)
-                state = self._next_state(old, needs_dub, fid)
+                unmonitored = skip_unmonitored and not (series_monitored and ep.get("monitored", True))
+                state = self._next_state(old, needs_dub, fid, unmonitored)
                 self.conn.execute(
                     "INSERT INTO episodes (sonarr_episode_id, series_id, season_number, episode_number, "
                     "absolute_episode_number, title, episode_file_id, file_relative_path, file_size, "
@@ -463,11 +484,9 @@ class Engine:
                     (int(ep["id"]), sid, ep.get("seasonNumber"), ep.get("episodeNumber"),
                      ep.get("absoluteEpisodeNumber"), ep.get("title"), fid, f.get("relativePath"),
                      f.get("size"), quality, media.get("audioLanguages"), audio_class, state))
-                if not needs_dub and old is not None and old["state"] == "pending":
-                    self.conn.execute(
-                        "UPDATE finds SET status = 'expired', resolved_at = ?, error = ? "
-                        "WHERE status = 'pending' AND episode_id = ?",
-                        (now, "the file has English audio now", int(ep["id"])))
+                if old is not None and old["state"] == "pending" and state != "pending":
+                    why = "the file has English audio now" if not needs_dub else "not monitored in Sonarr"
+                    self._expire_finds_for(int(ep["id"]), why)
             self.conn.execute(
                 "UPDATE series SET last_checked_at = ?, english_files = ?, missing_english_files = ?, "
                 "unknown_files = ? WHERE sonarr_id = ?",
@@ -475,20 +494,40 @@ class Engine:
         return sum(counts.values())
 
     @staticmethod
-    def _next_state(old: sqlite3.Row | None, needs_dub: bool, file_id: int) -> str:
-        """Episode state after reading its file again."""
-        if old is None:
-            return "candidate" if needs_dub else "ok"
-        state = old["state"]
+    def _next_state(old: sqlite3.Row | None, needs_dub: bool, file_id: int,
+                    unmonitored: bool = False) -> str:
+        """Episode state after reading its file again.
+
+        Grabs already under way are left to the tracker; an episode Sonarr doesn't
+        monitor is set aside (``unmonitored``) instead of searched.
+        """
+        state = old["state"] if old is not None else None
         if state == "skipped":
             return "skipped"
         if not needs_dub:
             return "upgraded" if state in ("grabbed", "importing", "import_blocked", "upgraded") else "ok"
-        if state in ("ok", "upgraded"):
+        if state in ("grabbed", "importing", "import_blocked"):
+            return state
+        if unmonitored:
+            return "unmonitored"
+        if state in (None, "ok", "upgraded", "unmonitored"):
             return "candidate"
-        if state == "pending" and old["episode_file_id"] != file_id:
-            return "pending"
         return state
+
+    def _expire_finds_for(self, episode_id: int, why: str) -> None:
+        """Expire pending finds that include this episode; the pack's other episodes go back to searching."""
+        now = iso(self.now())
+        for f in self.conn.execute("SELECT * FROM finds WHERE status = 'pending'").fetchall():
+            ids = self._episode_ids(f)
+            if episode_id not in ids:
+                continue
+            self.conn.execute("UPDATE finds SET status = 'expired', resolved_at = ?, error = ? WHERE id = ?",
+                              (now, why, f["id"]))
+            others = [i for i in ids if i != episode_id]
+            if others:
+                marks = ",".join("?" * len(others))
+                self.conn.execute(f"UPDATE episodes SET state = 'candidate' WHERE state = 'pending' "
+                                  f"AND sonarr_episode_id IN ({marks})", others)
 
     # ------------------------------------------------------------ searching
 

@@ -1037,6 +1037,9 @@ class Handler(BaseHTTPRequestHandler):
         elif reachable is False:
             warnings.append({"kind": "sonarr", "message": "Dubarr couldn't reach Sonarr last time it tried. "
                                                           "Check Settings > Test connection."})
+        for h in (self.ctx.settings.get("sonarr_health") or {}).get("items", []):
+            warnings.append({"kind": "health", "level": h["type"], "message": f"Sonarr {h['type']}: {h['message']}",
+                             "wiki": h["wiki"] if h["wiki"].startswith("https://") else ""})
         check = self.ctx.settings.get("profile_check") or {}
         bad = [r for r in check.get("rows", []) if not r.get("ready")]
         if bad:
@@ -1051,7 +1054,8 @@ class Handler(BaseHTTPRequestHandler):
             "english_files": one("SELECT COUNT(*) FROM episodes e JOIN series s ON s.sonarr_id = e.series_id "
                                  "WHERE s.watched = 1 AND e.audio_class = 'english'"),
             "missing_english": one("SELECT COUNT(*) FROM episodes e JOIN series s ON s.sonarr_id = e.series_id "
-                                   "WHERE s.watched = 1 AND e.audio_class = 'no_english' AND e.state != 'skipped'"),
+                                   "WHERE s.watched = 1 AND e.audio_class = 'no_english' "
+                                   "AND e.state NOT IN ('skipped', 'unmonitored')"),
             "unknown_files": one("SELECT COUNT(*) FROM episodes e JOIN series s ON s.sonarr_id = e.series_id "
                                  "WHERE s.watched = 1 AND e.audio_class = 'unknown'"),
             "pending": one("SELECT COUNT(*) FROM finds WHERE status = 'pending'"),

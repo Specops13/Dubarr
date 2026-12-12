@@ -294,7 +294,8 @@
   const STATUS = {pending: "Waiting", approved: "Approved, sending", grabbed: "Sent to Sonarr", importing: "Downloading",
     import_blocked: "Import blocked", imported: "Imported", failed: "Failed", rejected: "Rejected", expired: "Expired",
     ok: "OK", upgraded: "Upgraded", candidate: "Needs a dub", searching: "Searching", not_found: "No dub yet",
-    skipped: "Skipped", english: "English", no_english: "No English", unknown: "Unknown"};
+    skipped: "Skipped", english: "English", no_english: "No English", unknown: "Unknown",
+    unmonitored: "Not monitored"};
   function gb(bytes) { return bytes ? (bytes / 1e9).toFixed(1) + " GB" : ""; }
   function epCode(e) { return "S" + String(e.season ?? e.season_number ?? 0).padStart(2, "0") + "E" + String(e.episode ?? e.episode_number ?? 0).padStart(2, "0"); }
   function el(tag, cls, text) { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; }
@@ -315,6 +316,7 @@
     w.replaceChildren();
     for (const x of st.warnings || []) {
       const d = el("div", "warn", x.message + " ");
+      if (x.wiki) { const l = el("a", null, "Sonarr wiki"); l.href = x.wiki; l.target = "_blank"; l.rel = "noopener noreferrer"; d.appendChild(l); }
       if (x.action === "fix_profile" && me.role === "admin") d.appendChild(button("Fix it", "", () => { showTab("settings"); setTimeout(() => $("sp-card").scrollIntoView({behavior: "smooth"}), 300); }));
       w.appendChild(d);
     }
@@ -603,6 +605,7 @@
     ["search_delay_seconds", "int", "Seconds between searches", ""],
     ["prefer_dual_audio", "bool", "Prefer dual audio", "Keeps the Japanese track as well as English."],
     ["search_unknown", "bool", "Also search files with unknown audio", "Off: they're only listed on the series page."],
+    ["skip_unmonitored", "bool", "Skip episodes Sonarr doesn't monitor", "Also skips whole series that are unmonitored in Sonarr."],
     ["allow_lower_quality", "bool", "Allow lower quality than the current file", ""],
     ["max_size_gb_per_episode", "float", "Max size per episode (GB)", ""],
     ["min_seeders", "int", "Minimum seeders (torrents)", ""],

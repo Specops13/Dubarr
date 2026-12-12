@@ -2,6 +2,14 @@
 
 Install once with the `dubarr-compose.yaml` from any release page. It follows the `latest` image, so to update you just redeploy (pull) the stack in Dockhand.
 
+## v0.7.0 - 2026-12-12
+
+- **Sonarr's own health warnings on the Dashboard:** for example a download client or indexer that's down, or low disk space, with a link to Sonarr's wiki. They're read every 5 minutes and after each check.
+- **Episodes Sonarr doesn't monitor are skipped** (new setting, on by default), including whole series that are unmonitored in Sonarr. They show as "Not monitored" and are searched again if you monitor them in Sonarr.
+- **Fix:** when the first episode of a season pack waiting for approval got English audio some other way, the pack expired but its other episodes stayed stuck as "pending" and were never searched again. They now go back to being searched.
+
+To update: redeploy the stack in Dockhand.
+
 ## v0.6.0 - 2026-12-12
 
 Discord alerts.
