@@ -2,6 +2,22 @@
 
 Install once with the `dubarr-compose.yaml` from any release page. It follows the `latest` image, so to update you just redeploy (pull) the stack in Dockhand.
 
+## v0.5.0 - 2026-12-11
+
+Sonarr fixes, so dubs aren't refused as "not an upgrade".
+
+- **Settings > Sonarr profile:**
+  - checks each quality profile your watched series use: upgrades on, an English or dual-audio format with a score, and a high enough "upgrade until" score;
+  - **Set score in profiles** and **Create dub format** fix what's missing;
+  - every change shows a preview first and only happens when you press **Confirm**, and the change log has **Undo**.
+- **Dashboard** warns when a profile needs a fix, with a **Fix it** button.
+- **Grab anyway** on finds Sonarr rejects, and **Import anyway** on downloads Sonarr won't import (only Dubarr's own). Both show a preview first.
+- Watched series always show under "Anime only", and the series filters are remembered.
+
+Not yet: Discord alerts.
+
+To update: redeploy the stack in Dockhand.
+
 ## v0.4.1 - 2026-12-11
 
 - **Fix: anime missing from the Series list.** "Anime only" went by Sonarr's series type alone, so anime set to *Standard* in Sonarr (Black Clover, for example) was hidden. It now also includes any series whose original language is Japanese.
