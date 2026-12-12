@@ -2,7 +2,7 @@
 
 Self-hosted web app that watches the Sonarr anime series you pick, finds episode files with no English audio, and gets Sonarr to grab a dual-audio or English-dub release to replace them. See [SPEC.md](SPEC.md) for the full design.
 
-**Status:** under construction. Done: sign-in, passkeys, users, the Sonarr connection and the watch list. Next: finding episodes with no English audio and picking releases.
+**Status:** working core. Done: sign-in, passkeys, users, the Sonarr connection, finding files with no English audio, picking and grabbing dubs with an approval queue, tracking imports. Next: Grab anyway and Sonarr profile fixes, then Discord alerts.
 
 ## Install in Dockhand
 

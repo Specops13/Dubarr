@@ -25,7 +25,10 @@ from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 
+import json as _json
+
 from dubarr import auth, db, engine, qr, webauthn
+from dubarr.engine import RunBusy
 from dubarr.sonarr import SonarrClient, SonarrError
 from dubarr.crypto import SecretBox
 
@@ -79,6 +82,7 @@ class WebContext:
     challenges: auth.PendingStore = field(default_factory=lambda: auth.PendingStore(300))
     static_files: dict[str, bytes] = field(default_factory=dict)
     untrusted_proxy: tuple[str, float] | None = None   # (peer IP, when last seen)
+    engine: Any = None                                  # engine.Engine (runs, approvals)
 
     def __post_init__(self) -> None:
         if not self.static_files:
@@ -916,6 +920,8 @@ class Handler(BaseHTTPRequestHandler):
             db.log_activity(self.conn, "settings", f"{me.username} changed settings: {shown}")
         if {"sonarr_url", "sonarr_api_key"} & set(saved):
             self.ctx.settings.set_state("series_refreshed_at", 0)
+        if {"check_interval_hours", "run_at_hour"} & set(saved) and self.ctx.engine is not None:
+            self.ctx.engine.reschedule()
         return {"message": "Saved" if saved else "Nothing to change",
                 "settings": self.ctx.settings.public()}
 
@@ -981,6 +987,225 @@ class Handler(BaseHTTPRequestHandler):
         db.log_activity(self.conn, "settings", f"{me.username} {verb} {row['title']}",
                         series_id=row["sonarr_id"])
         return {"message": f"{'Watching' if watched else 'Stopped watching'} {row['title']}"}
+
+    # ================================================================ dashboard and runs
+
+    def get_status(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Counts, last and next run, and warnings for the dashboard."""
+        c = self.conn
+        one = lambda sql, *a: c.execute(sql, a).fetchone()[0]  # noqa: E731
+        last = c.execute("SELECT * FROM runs WHERE finished_at IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
+        warnings = []
+        reachable = self.ctx.settings.get("sonarr_reachable")
+        if not self.ctx.settings.get("sonarr_url") or not self.ctx.settings.is_set("sonarr_api_key"):
+            warnings.append({"kind": "setup", "message": "Sonarr isn't set up yet. Add its URL and API key in Settings."})
+        elif reachable is False:
+            warnings.append({"kind": "sonarr", "message": "Dubarr couldn't reach Sonarr last time it tried. "
+                                                          "Check Settings > Test connection."})
+        if one("SELECT COUNT(*) FROM series WHERE watched = 1 AND removed_from_sonarr = 0") == 0:
+            warnings.append({"kind": "watch", "message": "No series are being watched yet. Tick some on the Series tab."})
+        eng = self.ctx.engine
+        return {
+            "watched_series": one("SELECT COUNT(*) FROM series WHERE watched = 1 AND removed_from_sonarr = 0"),
+            "english_files": one("SELECT COUNT(*) FROM episodes e JOIN series s ON s.sonarr_id = e.series_id "
+                                 "WHERE s.watched = 1 AND e.audio_class = 'english'"),
+            "missing_english": one("SELECT COUNT(*) FROM episodes e JOIN series s ON s.sonarr_id = e.series_id "
+                                   "WHERE s.watched = 1 AND e.audio_class = 'no_english' AND e.state != 'skipped'"),
+            "unknown_files": one("SELECT COUNT(*) FROM episodes e JOIN series s ON s.sonarr_id = e.series_id "
+                                 "WHERE s.watched = 1 AND e.audio_class = 'unknown'"),
+            "pending": one("SELECT COUNT(*) FROM finds WHERE status = 'pending'"),
+            "in_progress": one("SELECT COUNT(*) FROM finds WHERE status IN ('approved', 'grabbed', 'importing')"),
+            "import_blocked": one("SELECT COUNT(*) FROM finds WHERE status = 'import_blocked'"),
+            "imported": one("SELECT COUNT(*) FROM finds WHERE status = 'imported'"),
+            "last_run": dict(last) if last else None,
+            "next_run_at": self.ctx.settings.get("next_run_at"),
+            "running": bool(eng and eng.is_running()),
+            "require_approval": self.ctx.settings.get("require_approval"),
+            "sonarr_reachable": reachable,
+            "warnings": warnings,
+        }
+
+    def post_run(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Check now: start a run (one series or all watched). 409 while one runs."""
+        me = self.require_session()
+        data = self.read_json()
+        series_id = data.get("series_id")
+        if series_id is not None and not isinstance(series_id, int):
+            raise HttpError(400, "series_id must be a number or null")
+        try:
+            run_id = self.ctx.engine.start_run("manual", series_id)
+        except RunBusy:
+            raise HttpError(409, "A check is already running") from None
+        db.log_activity(self.conn, "run", f"{me.username} pressed Check now", series_id)
+        self.send_json(202, {"run_id": run_id})
+        return None
+
+    def get_run_current(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Live progress of the running check, or the last one."""
+        eng = self.ctx.engine
+        p = eng.progress if eng else None
+        if p is not None:
+            return {"running": True, "progress": p.__dict__}
+        last = eng.last_progress if eng else None
+        return {"running": False, "progress": last.__dict__ if last else None}
+
+    def get_runs(self, _m: re.Match[str], q: dict[str, str]) -> Any:
+        """Recent runs."""
+        limit = min(max(_int(q.get("limit"), 20), 1), 200)
+        rows = self.conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        return {"runs": [dict(r) for r in rows]}
+
+    # ================================================================ finds
+
+    def _find_rows(self, where: str, args: tuple[Any, ...], limit: int) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            "SELECT f.*, s.title AS series_title, s.poster_url FROM finds f "
+            f"JOIN series s ON s.sonarr_id = f.series_id WHERE {where} ORDER BY f.id DESC LIMIT ?",
+            (*args, limit)).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            ids = _json.loads(d.pop("episode_ids_json") or "[]") or [d["episode_id"]]
+            eps = self.conn.execute(
+                f"SELECT sonarr_episode_id, season_number, episode_number, title, file_quality, "
+                f"audio_languages_raw, file_relative_path FROM episodes WHERE sonarr_episode_id IN "
+                f"({','.join('?' * len(ids))}) ORDER BY season_number, episode_number", ids).fetchall()
+            d["episodes"] = [{"id": e[0], "season": e[1], "episode": e[2], "title": e[3],
+                              "quality": (_json.loads(e[4] or "{}") or {}).get("name"),
+                              "audio": e[5], "file": e[6]} for e in eps]
+            d["languages"] = _json.loads(d.pop("languages_json") or "[]")
+            d["sonarr_rejections"] = _json.loads(d.pop("sonarr_rejections_json") or "[]")
+            d["label"] = self.ctx.engine.find_label(d["id"]) if self.ctx.engine else d["series_title"]
+            d.pop("guid", None)
+            out.append(d)
+        return out
+
+    def get_finds(self, _m: re.Match[str], q: dict[str, str]) -> Any:
+        """Pending finds (status=pending) or history (status=history), newest first."""
+        status = q.get("status", "pending")
+        limit = min(max(_int(q.get("limit"), 200), 1), 500)
+        if status == "pending":
+            return {"finds": self._find_rows("f.status = 'pending'", (), limit)}
+        if status == "history":
+            return {"finds": self._find_rows("f.status != 'pending'", (), limit)}
+        if status in db.FIND_STATUSES:
+            return {"finds": self._find_rows("f.status = ?", (status,), limit)}
+        raise HttpError(400, "Unknown status")
+
+    def _approve(self, find_id: int, user: str) -> None:
+        row = self.conn.execute("SELECT status, sonarr_rejections_json FROM finds WHERE id = ?",
+                                (find_id,)).fetchone()
+        if row is None:
+            raise HttpError(404, "No such find")
+        if row["status"] != "pending":
+            raise HttpError(409, "That find isn't waiting for approval any more")
+        if _json.loads(row["sonarr_rejections_json"] or "[]"):
+            raise HttpError(409, "Sonarr rejects this release, so it needs Grab anyway with a preview "
+                                 "(coming with the Sonarr fix controls)")
+        self.ctx.engine.approve(find_id, user)
+
+    def post_find_approve(self, m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Approve one find; the worker grabs it shortly."""
+        me = self.require_session()
+        self.read_json()
+        self._approve(int(m.group(1)), me.username)
+        return {"message": "Approved. Dubarr will send it to Sonarr in a moment."}
+
+    def post_find_reject(self, m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Reject one find; that release is never offered again for the episode."""
+        me = self.require_session()
+        self.read_json()
+        try:
+            self.ctx.engine.reject(int(m.group(1)), me.username)
+        except ValueError as err:
+            raise HttpError(409, str(err)) from None
+        return {"message": "Rejected. Dubarr won't offer that release again."}
+
+    def post_finds_bulk(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Approve or reject many: by ids, by series, or all pending."""
+        me = self.require_session()
+        data = self.read_json()
+        action = data.get("action")
+        if action not in ("approve", "reject"):
+            raise HttpError(400, "action must be approve or reject")
+        if data.get("all"):
+            ids = [r[0] for r in self.conn.execute("SELECT id FROM finds WHERE status = 'pending'")]
+        elif data.get("series_id") is not None:
+            ids = [r[0] for r in self.conn.execute(
+                "SELECT id FROM finds WHERE status = 'pending' AND series_id = ?", (_int(data["series_id"]),))]
+        else:
+            ids = [_int(i) for i in data.get("ids") or []]
+        done, skipped = 0, []
+        for fid in ids:
+            try:
+                if action == "approve":
+                    self._approve(fid, me.username)
+                else:
+                    self.ctx.engine.reject(fid, me.username)
+                done += 1
+            except (HttpError, ValueError) as err:
+                skipped.append({"id": fid, "reason": getattr(err, "message", str(err))})
+        verb = "Approved" if action == "approve" else "Rejected"
+        msg = f"{verb} {done}" + (f"; {len(skipped)} skipped (Sonarr rejects them or they changed)" if skipped else "")
+        return {"message": msg, "done": done, "skipped": skipped}
+
+    # ================================================================ series detail and episodes
+
+    def get_series_detail(self, m: re.Match[str], _q: dict[str, str]) -> Any:
+        """One series with every tracked episode."""
+        sid = int(m.group(1))
+        s = self.conn.execute("SELECT * FROM series WHERE sonarr_id = ?", (sid,)).fetchone()
+        if s is None:
+            raise HttpError(404, "No such series")
+        eps = self.conn.execute(
+            "SELECT sonarr_episode_id AS id, season_number, episode_number, title, audio_languages_raw, "
+            "audio_class, state, file_quality, last_searched_at, next_search_after, search_count, last_error "
+            "FROM episodes WHERE series_id = ? ORDER BY season_number, episode_number", (sid,)).fetchall()
+        episodes = []
+        for e in eps:
+            d = dict(e)
+            d["quality"] = (_json.loads(d.pop("file_quality") or "{}") or {}).get("name")
+            episodes.append(d)
+        return {"series": dict(s), "episodes": episodes}
+
+    def post_episode_action(self, m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Skip, unskip or retry one episode."""
+        me = self.require_session()
+        self.read_json()
+        eid, action = int(m.group(1)), m.group(2)
+        if action == "retry":
+            if not self.ctx.engine.retry_episode(eid):
+                raise HttpError(409, "Only episodes waiting for a dub can be retried")
+            return {"message": "It'll be searched on the next check"}
+        n = self.ctx.engine.skip_episodes([eid], me.username, skip=action == "skip")
+        if not n:
+            raise HttpError(404, "No such episode" if action == "skip" else "That episode isn't skipped")
+        return {"message": "Skipped" if action == "skip" else "Unskipped"}
+
+    def post_series_skip_season(self, m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Skip or unskip a whole season."""
+        me = self.require_session()
+        data = self.read_json()
+        season = data.get("season")
+        if not isinstance(season, int):
+            raise HttpError(400, "season must be a number")
+        ids = [r[0] for r in self.conn.execute(
+            "SELECT sonarr_episode_id FROM episodes WHERE series_id = ? AND season_number = ?",
+            (int(m.group(1)), season))]
+        n = self.ctx.engine.skip_episodes(ids, me.username, skip=bool(data.get("skip", True)))
+        return {"message": f"{'Skipped' if data.get('skip', True) else 'Unskipped'} {n} episodes"}
+
+    def post_series_rescan(self, m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Ask Sonarr to re-read this series' files (an allowed automatic write)."""
+        me = self.require_session()
+        self.read_json()
+        sid = int(m.group(1))
+        try:
+            engine.make_client(self.ctx.settings).rescan_series(sid)
+        except SonarrError as err:
+            raise HttpError(502, err.message) from None
+        db.log_activity(self.conn, "run", f"{me.username} asked Sonarr to rescan a series", sid)
+        return {"message": "Sonarr is rescanning. Check again in a minute to see new audio info."}
 
     # ================================================================ activity
 
@@ -1060,5 +1285,17 @@ ROUTES: list[tuple[str, re.Pattern[str], Route, str]] = [
     ("POST", _r(r"/api/settings/test-sonarr"), Handler.post_test_sonarr, ADMIN),
     ("GET", _r(r"/api/series"), Handler.get_series, USER),
     ("POST", _r(r"/api/series/(\d+)/watch"), Handler.post_series_watch, ADMIN),
+    ("GET", _r(r"/api/status"), Handler.get_status, USER),
+    ("POST", _r(r"/api/runs"), Handler.post_run, ADMIN),
+    ("GET", _r(r"/api/runs/current"), Handler.get_run_current, USER),
+    ("GET", _r(r"/api/runs"), Handler.get_runs, USER),
+    ("GET", _r(r"/api/finds"), Handler.get_finds, USER),
+    ("POST", _r(r"/api/finds/(\d+)/approve"), Handler.post_find_approve, ADMIN),
+    ("POST", _r(r"/api/finds/(\d+)/reject"), Handler.post_find_reject, ADMIN),
+    ("POST", _r(r"/api/finds/bulk"), Handler.post_finds_bulk, ADMIN),
+    ("GET", _r(r"/api/series/(\d+)"), Handler.get_series_detail, USER),
+    ("POST", _r(r"/api/series/(\d+)/skip-season"), Handler.post_series_skip_season, ADMIN),
+    ("POST", _r(r"/api/series/(\d+)/rescan"), Handler.post_series_rescan, ADMIN),
+    ("POST", _r(r"/api/episodes/(\d+)/(skip|unskip|retry)"), Handler.post_episode_action, ADMIN),
     ("GET", _r(r"/api/activity"), Handler.get_activity, USER),
 ]

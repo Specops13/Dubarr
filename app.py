@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Mapping
 
 from dubarr import __version__, auth, db
+from dubarr.engine import Engine
 from dubarr.crypto import SecretBox, load_master_key
 from dubarr.web import DubarrServer, WebContext
 
@@ -88,6 +89,7 @@ class AppContext:
     settings: db.Settings
     box: SecretBox
     web: WebContext
+    engine: Engine
     stop: threading.Event = field(default_factory=threading.Event)
 
     @property
@@ -126,11 +128,13 @@ def create_app(config: Config) -> tuple[DubarrServer, AppContext]:
     if not config.login_enabled:
         log.warning("LOGIN_ENABLED=false: Dubarr has no sign-in; only use this behind "
                     "another login such as Authentik forward auth")
+    engine = Engine(database, settings, tz=config.tz)
     web = WebContext(database=database, settings=settings, box=box,
                      login_enabled=config.login_enabled,
                      trusted=auth.parse_trusted(config.trusted_proxies),
-                     public_url=config.public_url)
-    context = AppContext(config=config, database=database, settings=settings, box=box, web=web)
+                     public_url=config.public_url, engine=engine)
+    context = AppContext(config=config, database=database, settings=settings, box=box, web=web,
+                         engine=engine)
     server = DubarrServer((config.host, config.port), context)
     return server, context
 
@@ -154,11 +158,13 @@ def main() -> int:
     def shutdown(signum: int, _frame: object) -> None:
         log.info("signal %d received, shutting down", signum)
         context.stop.set()
+        context.engine.shutdown()
         threading.Thread(target=server.shutdown, daemon=True).start()
 
     signal.signal(signal.SIGTERM, shutdown)
     signal.signal(signal.SIGINT, shutdown)
 
+    context.engine.start()
     log.info("Dubarr %s listening on %s:%d", __version__, config.host, config.port)
     try:
         server.serve_forever(poll_interval=0.5)

@@ -231,6 +231,13 @@ MIGRATIONS: list[Migration] = [
     # roles (admin, viewer) and usernames unique regardless of case
     (4, "ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'admin'; "
         "CREATE UNIQUE INDEX idx_users_username_nocase ON users(username COLLATE NOCASE)"),
+    # season packs cover several episodes; Check now can target one series
+    (5, "ALTER TABLE finds ADD COLUMN episode_ids_json TEXT; "
+        "ALTER TABLE finds ADD COLUMN season_number INTEGER; "
+        "ALTER TABLE finds ADD COLUMN full_season INTEGER NOT NULL DEFAULT 0; "
+        "ALTER TABLE finds ADD COLUMN sonarr_rejections_json TEXT; "
+        "ALTER TABLE runs ADD COLUMN series_id INTEGER; "
+        "CREATE INDEX idx_episodes_search ON episodes(state, next_search_after)"),
 ]
 
 

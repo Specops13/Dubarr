@@ -57,6 +57,8 @@
     $("nav-users").classList.toggle("hide", me.role !== "admin");
     $("nav-settings").classList.toggle("hide", me.role !== "admin");
     $("series-refresh").classList.toggle("hide", me.role !== "admin");
+    $("check-now").classList.toggle("hide", me.role !== "admin");
+    for (const el of document.querySelectorAll(".admin-only")) el.classList.toggle("hide", me.role !== "admin");
     $("sec-card").classList.toggle("hide", me.role !== "admin");
     $("pw-banner").classList.toggle("hide", !me.must_change_password);
     $("nologin-banner").classList.toggle("hide", me.login_enabled);
@@ -198,7 +200,7 @@
     $("series-warning").classList.toggle("hide", !r.warning);
     const tb = $("series-list");
     tb.replaceChildren();
-    if (!r.series || !r.series.length) return emptyRow(tb, 5, r.warning ? "Nothing to show yet." : "No series match.");
+    if (!r.series || !r.series.length) return emptyRow(tb, 6, r.warning ? "Nothing to show yet." : "No series match.");
     for (const s of r.series) {
       const tr = document.createElement("tr");
       const pc = cell(tr, "");
@@ -211,9 +213,15 @@
       } else {
         pc.appendChild(Object.assign(document.createElement("div"), {className: "poster none"}));
       }
-      cell(tr, s.title + (s.year ? " (" + s.year + ")" : "") + (s.monitored ? "" : " · not monitored in Sonarr"));
+      const tc = cell(tr, "");
+      const a = document.createElement("a");
+      a.className = "series-link"; a.href = "#"; a.textContent = s.title + (s.year ? " (" + s.year + ")" : "");
+      a.addEventListener("click", (ev) => { ev.preventDefault(); openSeries(s.sonarr_id); });
+      tc.appendChild(a);
+      if (!s.monitored) tc.appendChild(document.createTextNode(" · not monitored in Sonarr"));
       cell(tr, s.series_type === "anime" ? "Anime" : s.series_type === "daily" ? "Daily" : "Standard");
       cell(tr, String(s.episode_file_count));
+      cell(tr, s.last_checked_at ? String(s.missing_english_files) : "not checked yet", s.last_checked_at ? "" : "muted");
       const wc = cell(tr, "");
       const lab = document.createElement("label");
       lab.className = "switch";
@@ -242,6 +250,7 @@
     if (me.role !== "admin") return;
     const r = await getJSON("/api/settings");
     const s = r.settings || {};
+    renderRules(s);
     if (!$("set-sonarr-url").dataset.edited) $("set-sonarr-url").value = s.sonarr_url || "";
     $("set-sonarr-key").placeholder = s.sonarr_api_key && s.sonarr_api_key.set
       ? "•••••• saved (type a new key to replace it)" : "From Sonarr > Settings > General";
@@ -265,10 +274,277 @@
     if (!r.error) { $("set-sonarr-key").value = ""; delete $("set-sonarr-url").dataset.edited; loadSettings(); }
   });
 
-  const TABS = ["series", "settings", "users", "account"];
+  // ---------------------------------------------------------------- helpers
+  function badge(text, cls) {
+    const b = document.createElement("span");
+    b.className = "b s-" + cls;
+    b.textContent = text;
+    return b;
+  }
+  const STATUS = {pending: "Waiting", approved: "Approved, sending", grabbed: "Sent to Sonarr", importing: "Downloading",
+    import_blocked: "Import blocked", imported: "Imported", failed: "Failed", rejected: "Rejected", expired: "Expired",
+    ok: "OK", upgraded: "Upgraded", candidate: "Needs a dub", searching: "Searching", not_found: "No dub yet",
+    skipped: "Skipped", english: "English", no_english: "No English", unknown: "Unknown"};
+  function gb(bytes) { return bytes ? (bytes / 1e9).toFixed(1) + " GB" : ""; }
+  function epCode(e) { return "S" + String(e.season ?? e.season_number ?? 0).padStart(2, "0") + "E" + String(e.episode ?? e.episode_number ?? 0).padStart(2, "0"); }
+  function el(tag, cls, text) { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; }
+
+  // ---------------------------------------------------------------- dashboard
+  let pollTimer = 0;
+  async function loadDashboard() {
+    const st = await getJSON("/api/status");
+    if (st.watched_series == null) return;
+    $("st-watched").textContent = st.watched_series;
+    $("st-missing").textContent = st.missing_english;
+    $("st-pending").textContent = st.pending;
+    $("st-progress").textContent = st.in_progress;
+    $("st-blocked").textContent = st.import_blocked;
+    $("st-imported").textContent = st.imported;
+    setBadge(st.pending);
+    const w = $("dash-warnings");
+    w.replaceChildren();
+    for (const x of st.warnings || []) w.appendChild(el("div", "warn", x.message));
+    const lr = st.last_run;
+    $("last-run").textContent = lr ? "Last check " + when(lr.finished_at) + ": " + (lr.summary || "") : "No checks yet.";
+    $("next-run").textContent = st.next_run_at ? "Next scheduled check: " + when(st.next_run_at) : "";
+    $("approval-mode").textContent = st.require_approval
+      ? "Approval is on: finds wait on the Pending tab until an admin approves them."
+      : "Approval is off: Dubarr sends finds to Sonarr straight away.";
+    if (st.running) pollRun();
+  }
+  function setBadge(n) {
+    $("pending-badge").textContent = n;
+    $("pending-badge").classList.toggle("hide", !n);
+  }
+  async function pollRun() {
+    clearTimeout(pollTimer);
+    const r = await getJSON("/api/runs/current");
+    const p = r.progress;
+    $("run-box").classList.toggle("hide", !r.running);
+    $("check-now").disabled = !!r.running;
+    if (r.running && p) {
+      const total = Math.max(p.series_total, 1);
+      let pct = p.phase === "searching" ? 50 + 50 * Math.min(p.searches / Math.max(Math.min(p.candidates, p.max_searches), 1), 1)
+        : 50 * p.series_done / total;
+      $("run-bar").style.width = Math.round(pct) + "%";
+      $("run-text").textContent = (p.phase === "searching"
+        ? "Searching " + p.searches + " of up to " + Math.min(p.candidates, p.max_searches)
+        : "Checking series " + Math.min(p.series_done + 1, p.series_total) + " of " + p.series_total)
+        + (p.current ? ": " + p.current : "") + (p.finds ? " · " + p.finds + " found" : "");
+      pollTimer = setTimeout(pollRun, 2000);
+    } else if (pollTimer !== -1) {
+      if (p && p.phase) loadDashboardSoon();
+    }
+  }
+  let dashSoon = 0;
+  function loadDashboardSoon() { clearTimeout(dashSoon); dashSoon = setTimeout(() => { loadDashboard(); loadPendingCount(); }, 100); }
+  $("check-now").addEventListener("click", async () => {
+    const r = await post("/api/runs", {series_id: null});
+    if (r.error) return say(r);
+    toast("Check started");
+    pollRun();
+  });
+  async function loadPendingCount() {
+    const st = await getJSON("/api/status");
+    if (st.pending != null) setBadge(st.pending);
+  }
+
+  // ---------------------------------------------------------------- pending
+  async function loadPending() {
+    const r = await getJSON("/api/finds?status=pending");
+    const box = $("pend-list");
+    box.replaceChildren();
+    setBadge((r.finds || []).length);
+    if (!r.finds || !r.finds.length) { box.appendChild(el("p", "empty", "Nothing waiting. Finds appear here after a check.")); return; }
+    for (const f of r.finds) {
+      const row = el("div", "find");
+      const cb = document.createElement("input");
+      cb.type = "checkbox"; cb.dataset.id = f.id; cb.className = "pend-cb";
+      cb.disabled = me.role !== "admin" || (f.sonarr_rejections || []).length > 0;
+      row.appendChild(cb);
+      if (f.poster_url) {
+        const img = el("img", "poster"); img.src = f.poster_url; img.alt = ""; img.loading = "lazy"; img.referrerPolicy = "no-referrer";
+        img.addEventListener("error", () => img.replaceWith(el("div", "poster none")));
+        row.appendChild(img);
+      } else row.appendChild(el("div", "poster none"));
+      const mid = el("div");
+      mid.appendChild(el("h3", null, f.label));
+      const cur = f.episodes.length === 1 ? f.episodes[0] : null;
+      mid.appendChild(el("div", "meta", cur
+        ? "Now: " + (cur.quality || "?") + ", audio " + (cur.audio || "unknown")
+        : "Now: " + f.episodes.length + " episodes without English (" + f.episodes.map(epCode).join(", ") + ")"));
+      mid.appendChild(el("div", "rel", f.release_title));
+      mid.appendChild(el("div", "meta", [f.quality_name, gb(f.size), f.indexer, (f.languages || []).join("/"),
+        f.protocol === "torrent" && f.seeders != null ? f.seeders + " seeders" : "", "found " + when(f.created_at)].filter(Boolean).join(" · ")));
+      mid.appendChild(el("div", "meta", "Why: " + (f.reason || "") + " · score " + f.score));
+      if ((f.sonarr_rejections || []).length) mid.appendChild(el("div", "rej", "Sonarr rejects it: " + f.sonarr_rejections.join("; ") + ". Grab anyway arrives with the Sonarr fixes."));
+      if (f.error) mid.appendChild(el("div", "rej", f.error));
+      row.appendChild(mid);
+      const acts = el("div", "acts");
+      if (me.role === "admin") {
+        if (!(f.sonarr_rejections || []).length) acts.appendChild(button("Approve", "", async () => { say(await post("/api/finds/" + f.id + "/approve")); loadPending(); }));
+        acts.appendChild(button("Reject", "sec", async () => { say(await post("/api/finds/" + f.id + "/reject")); loadPending(); }));
+        acts.appendChild(button("Skip episode" + (f.episodes.length > 1 ? "s" : ""), "sec", async () => {
+          for (const e of f.episodes) await post("/api/episodes/" + e.id + "/skip");
+          toast("Skipped"); loadPending();
+        }));
+      }
+      row.appendChild(acts);
+      box.appendChild(row);
+    }
+  }
+  function selectedFinds() { return [...document.querySelectorAll(".pend-cb:checked")].map((c) => Number(c.dataset.id)); }
+  $("pend-approve-sel").addEventListener("click", async () => { const ids = selectedFinds(); if (!ids.length) return toast("Tick some finds first", true); say(await post("/api/finds/bulk", {action: "approve", ids})); loadPending(); });
+  $("pend-reject-sel").addEventListener("click", async () => { const ids = selectedFinds(); if (!ids.length) return toast("Tick some finds first", true); say(await post("/api/finds/bulk", {action: "reject", ids})); loadPending(); });
+  $("pend-approve-all").addEventListener("click", async () => { if (!confirm("Approve everything waiting?")) return; say(await post("/api/finds/bulk", {action: "approve", all: true})); loadPending(); });
+
+  // ---------------------------------------------------------------- history
+  async function loadHistory() {
+    const r = await getJSON("/api/finds?status=history");
+    const tb = $("hist-list");
+    tb.replaceChildren();
+    if (!r.finds || !r.finds.length) return emptyRow(tb, 4, "No history yet.");
+    for (const f of r.finds) {
+      const tr = document.createElement("tr");
+      cell(tr, when(f.resolved_at || f.grabbed_at || f.decided_at || f.created_at));
+      cell(tr, f.label);
+      const rc = cell(tr, "");
+      rc.appendChild(el("div", "mono", f.release_title));
+      if (f.error) rc.appendChild(el("div", "err", f.error));
+      cell(tr, "").appendChild(badge(STATUS[f.status] || f.status, f.status));
+      tb.appendChild(tr);
+    }
+  }
+
+  // ---------------------------------------------------------------- activity
+  async function loadActivity() {
+    const k = $("act-kind").value;
+    const r = await getJSON("/api/activity?limit=200" + (k ? "&kind=" + k : ""));
+    const tb = $("act-list");
+    tb.replaceChildren();
+    if (!r.activity || !r.activity.length) return emptyRow(tb, 2, "Nothing yet.");
+    for (const a of r.activity) { const tr = document.createElement("tr"); cell(tr, when(a.ts)); cell(tr, a.message); tb.appendChild(tr); }
+  }
+  $("act-kind").addEventListener("change", loadActivity);
+
+  // ---------------------------------------------------------------- series detail
+  let openSeriesId = null;
+  async function openSeries(id) {
+    openSeriesId = id;
+    const r = await getJSON("/api/series/" + id);
+    if (!r.series) return;
+    $("sd-card").classList.remove("hide");
+    $("sd-title").textContent = r.series.title;
+    const box = $("sd-list");
+    box.replaceChildren();
+    if (!r.episodes.length) { box.appendChild(el("p", "muted", r.series.watched ? "Not checked yet. Press Check this series." : "Tick Watch and press Check this series to read its files.")); }
+    const seasons = {};
+    for (const e of r.episodes) (seasons[e.season_number] = seasons[e.season_number] || []).push(e);
+    for (const [season, eps] of Object.entries(seasons)) {
+      const head = el("div", "season");
+      head.appendChild(el("h3", null, Number(season) === 0 ? "Specials" : "Season " + season));
+      if (me.role === "admin") {
+        head.appendChild(button("Skip season", "sec", async () => { say(await post("/api/series/" + id + "/skip-season", {season: Number(season), skip: true})); openSeries(id); }));
+        head.appendChild(button("Unskip season", "sec", async () => { say(await post("/api/series/" + id + "/skip-season", {season: Number(season), skip: false})); openSeries(id); }));
+      }
+      box.appendChild(head);
+      const t = el("table");
+      const tb = el("tbody");
+      for (const e of eps) {
+        const tr = document.createElement("tr");
+        cell(tr, epCode(e));
+        cell(tr, e.title || "");
+        cell(tr, (e.quality || "") + (e.audio_languages_raw ? " · " + e.audio_languages_raw : ""), "muted");
+        cell(tr, "").appendChild(badge(STATUS[e.audio_class] || e.audio_class, e.audio_class));
+        const sc = cell(tr, "");
+        sc.appendChild(badge(STATUS[e.state] || e.state, e.state));
+        if (e.state === "not_found" && e.next_search_after) sc.appendChild(el("div", "help", "next try " + when(e.next_search_after)));
+        if (e.last_error && e.state !== "ok") sc.appendChild(el("div", "help", e.last_error));
+        const ac = cell(tr, "");
+        if (me.role === "admin") {
+          if (e.state === "skipped") ac.appendChild(button("Unskip", "sec", async () => { say(await post("/api/episodes/" + e.id + "/unskip")); openSeries(id); }));
+          else if (e.audio_class !== "english") ac.appendChild(button("Skip", "sec", async () => { say(await post("/api/episodes/" + e.id + "/skip")); openSeries(id); }));
+          if (["not_found", "failed"].includes(e.state)) ac.appendChild(button("Retry", "sec", async () => { say(await post("/api/episodes/" + e.id + "/retry")); openSeries(id); }));
+        }
+        tb.appendChild(tr);
+      }
+      t.appendChild(tb);
+      box.appendChild(t);
+    }
+    $("sd-card").scrollIntoView({behavior: "smooth", block: "start"});
+  }
+  $("sd-close").addEventListener("click", () => { $("sd-card").classList.add("hide"); openSeriesId = null; });
+  $("sd-check").addEventListener("click", async () => {
+    const r = await post("/api/runs", {series_id: openSeriesId});
+    if (r.error) return say(r);
+    toast("Checking this series…");
+    const id = openSeriesId;
+    const wait = async () => { const c = await getJSON("/api/runs/current"); if (c.running) return setTimeout(wait, 1500); openSeries(id); loadSeries(false); loadPendingCount(); toast(c.progress ? (c.progress.finds + " found") : "Done"); };
+    setTimeout(wait, 1000);
+  });
+  $("sd-rescan").addEventListener("click", async () => say(await post("/api/series/" + openSeriesId + "/rescan")));
+
+  // ---------------------------------------------------------------- rules settings
+  const RULES = [
+    ["require_approval", "bool", "Ask before grabbing (approval)", "Finds wait on the Pending tab until an admin approves them."],
+    ["check_interval_hours", "int", "Check every (hours)", "24 = once a day at the hour below."],
+    ["run_at_hour", "int", "Daily check at (hour, 0-23)", "Local time (TZ)."],
+    ["max_searches_per_run", "int", "Most searches per check", "Keeps your indexers happy; the rest wait for the next check."],
+    ["search_delay_seconds", "int", "Seconds between searches", ""],
+    ["prefer_dual_audio", "bool", "Prefer dual audio", "Keeps the Japanese track as well as English."],
+    ["search_unknown", "bool", "Also search files with unknown audio", "Off: they're only listed on the series page."],
+    ["allow_lower_quality", "bool", "Allow lower quality than the current file", ""],
+    ["max_size_gb_per_episode", "float", "Max size per episode (GB)", ""],
+    ["min_seeders", "int", "Minimum seeders (torrents)", ""],
+    ["season_pack_threshold", "int", "Try a season pack when this many episodes need a dub", ""],
+    ["retry_days", "int", "Search again after (days)", "When nothing was found. Doubles after 10 tries, up to 60 days."],
+    ["pending_expiry_days", "int", "Pending finds expire after (days)", ""],
+    ["blocked_qualities", "list", "Blocked qualities", "Comma separated."],
+    ["must_not_contain", "list", "Release titles must not contain", "Comma separated, e.g. HEVC, Hi10."],
+    ["dub_pattern", "text", "Dub pattern (regular expression)", "Titles matching this count as dubbed."],
+  ];
+  function renderRules(s) {
+    const form = $("rules-form");
+    form.replaceChildren();
+    for (const [key, kind, label, help] of RULES) {
+      const wrap = el("div");
+      if (kind === "bool") {
+        const lab = el("label", "chk");
+        const box = document.createElement("input"); box.type = "checkbox"; box.id = "r-" + key; box.checked = !!s[key];
+        lab.appendChild(box); lab.appendChild(document.createTextNode(" " + label));
+        wrap.appendChild(lab);
+      } else {
+        const lab = el("label", null, label); lab.htmlFor = "r-" + key; wrap.appendChild(lab);
+        const inp = document.createElement(kind === "text" ? "textarea" : "input");
+        inp.id = "r-" + key;
+        if (kind !== "text") inp.type = kind === "list" ? "text" : "number";
+        if (kind === "float") inp.step = "0.1";
+        inp.value = kind === "list" ? (s[key] || []).join(", ") : (s[key] ?? "");
+        wrap.appendChild(inp);
+      }
+      if (help) wrap.appendChild(el("div", "help", help));
+      form.appendChild(wrap);
+    }
+  }
+  $("rules-save").addEventListener("click", async () => {
+    const values = {};
+    for (const [key, kind] of RULES) {
+      const inp = $("r-" + key);
+      values[key] = kind === "bool" ? inp.checked : kind === "int" ? Number(inp.value) : kind === "float" ? Number(inp.value) : inp.value;
+    }
+    const r = await api("PUT", "/api/settings", {settings: values});
+    say(r);
+    if (!r.error && r.settings) renderRules(r.settings);
+  });
+
+  const TABS = ["dashboard", "pending", "history", "series", "activity", "settings", "users", "account"];
   function showTab(name) {
     for (const b of document.querySelectorAll("#nav button")) b.classList.toggle("on", b.dataset.tab === name);
     for (const t of TABS) $("tab-" + t).classList.toggle("hide", name !== t);
+    if (name === "dashboard") loadDashboard();
+    if (name === "pending") loadPending();
+    if (name === "history") loadHistory();
+    if (name === "activity") loadActivity();
     if (name === "series") loadSeries(false);
     if (name === "settings") loadSettings();
   }
@@ -348,5 +624,6 @@
 
   $("sess-revoke").addEventListener("click", async () => { say(await post("/api/account/sessions/revoke-others")); refresh(); });
 
-  refresh().then(() => showTab("series"));
+  refresh().then(() => showTab("dashboard"));
+  setInterval(() => { if (document.visibilityState === "visible") loadPendingCount(); }, 60000);
 })();

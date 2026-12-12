@@ -32,6 +32,7 @@ class FakeSonarr:
         with open(fixture, encoding="utf-8") as fh:
             self.state: dict[str, Any] = json.load(fh)
         self.writes: list[dict[str, Any]] = []
+        self.grabbed: list[dict[str, Any]] = []
         self.requests: list[tuple[str, str]] = []
         self.fail_next: list[int | str] = []
         self.delay = 0.0
@@ -202,11 +203,21 @@ class _Handler(BaseHTTPRequestHandler):
             for rel in releases:
                 if rel["guid"] == body.get("guid") and rel["indexerId"] == body.get("indexerId"):
                     download_id = f"DL{self.sonarr.new_id()}"
-                    st["history"].append({
-                        "id": self.sonarr.new_id(), "episodeId": int(key.split(":")[1]) if key.startswith("episode:") else 0,
-                        "seriesId": 0, "sourceTitle": rel["title"], "languages": rel["languages"],
-                        "quality": rel["quality"], "date": "2026-12-11T12:00:00Z", "downloadId": download_id,
-                        "eventType": "grabbed", "data": {"indexer": rel["indexer"], "guid": rel["guid"]}})
+                    parts = key.split(":")
+                    if parts[0] == "episode":
+                        episode_ids = [int(parts[1])]
+                    else:   # season pack: Sonarr records one grabbed event per episode
+                        episode_ids = [e["id"] for e in st["episodes"].get(parts[1], [])
+                                       if e["seasonNumber"] == int(parts[2])]
+                    for eid in episode_ids:
+                        st["history"].append({
+                            "id": self.sonarr.new_id(), "episodeId": eid, "seriesId": 0,
+                            "sourceTitle": rel["title"], "languages": rel["languages"],
+                            "quality": rel["quality"], "date": "2026-12-11T12:00:00Z",
+                            "downloadId": download_id, "eventType": "grabbed",
+                            "data": {"indexer": rel["indexer"], "guid": rel["guid"]}})
+                    self.sonarr.grabbed.append({"guid": rel["guid"], "downloadId": download_id,
+                                                "episodeIds": episode_ids})
                     return (200, rel)
         return (404, {"message": "Couldn't find requested release in cache, try searching again"})
 
@@ -245,3 +256,25 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+def finish_download(fake: FakeSonarr, download_id: str, event: str = "downloadFolderImported",
+                    message: str = "") -> None:
+    """Test helper: add the history event Sonarr writes when a download ends."""
+    grab = next(g for g in fake.grabbed if g["downloadId"] == download_id)
+    for eid in grab["episodeIds"]:
+        fake.state["history"].append({"id": fake.new_id(), "episodeId": eid, "seriesId": 0,
+                                      "sourceTitle": "", "date": "2026-12-11T13:00:00Z",
+                                      "downloadId": download_id, "eventType": event,
+                                      "data": {"message": message} if message else {}})
+
+
+def queue_item(fake: FakeSonarr, download_id: str, series_id: int, state: str = "downloading",
+               status: str = "ok", messages: tuple[str, ...] = ()) -> None:
+    """Test helper: put a download in Sonarr's queue."""
+    fake.state["queue"] = [q for q in fake.state["queue"] if q["downloadId"] != download_id]
+    fake.state["queue"].append({"id": fake.new_id(), "seriesId": series_id, "downloadId": download_id,
+                                "status": "completed" if state != "downloading" else "downloading",
+                                "trackedDownloadState": state, "trackedDownloadStatus": status,
+                                "statusMessages": [{"title": "file.mkv", "messages": list(messages)}]
+                                if messages else [], "title": "release"})

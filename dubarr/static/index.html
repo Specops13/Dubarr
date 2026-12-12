@@ -11,7 +11,11 @@
 <header>
   <h1>Dub<span>arr</span></h1>
   <nav id="nav">
-    <button type="button" data-tab="series" class="on">Series</button>
+    <button type="button" data-tab="dashboard" class="on">Dashboard</button>
+    <button type="button" data-tab="pending">Pending <span id="pending-badge" class="badge hide"></span></button>
+    <button type="button" data-tab="history">History</button>
+    <button type="button" data-tab="series">Series</button>
+    <button type="button" data-tab="activity">Activity</button>
     <button type="button" data-tab="settings" id="nav-settings" class="hide">Settings</button>
     <button type="button" data-tab="users" id="nav-users" class="hide">Users</button>
     <button type="button" data-tab="account">Account</button>
@@ -24,7 +28,65 @@
   <div id="pw-banner" class="warn hide">You're using a temporary or default password. Change it under Account › Password.</div>
   <div id="proxy-banner" class="warn hide">Dubarr is behind a reverse proxy at <code id="proxy-ip"></code> that isn't in <code>TRUSTED_PROXIES</code>, so it sees every visitor as that address. A few wrong passwords from anyone would lock everyone out, and sign-in cookies aren't marked Secure. Set the stack variable <code>TRUSTED_PROXIES</code> to <code id="proxy-ip2"></code> and redeploy.</div>
   <div id="nologin-banner" class="info hide">Sign-in is turned off (LOGIN_ENABLED=false). Only run like this behind another login.</div>
-  <div id="tab-series">
+  <div id="tab-dashboard">
+  <div id="dash-warnings"></div>
+  <div class="stats">
+    <div class="stat"><b id="st-watched">–</b><span>series watched</span></div>
+    <div class="stat"><b id="st-missing">–</b><span>files without English</span></div>
+    <div class="stat"><b id="st-pending">–</b><span>waiting for approval</span></div>
+    <div class="stat"><b id="st-progress">–</b><span>downloading or importing</span></div>
+    <div class="stat"><b id="st-blocked">–</b><span>import blocked</span></div>
+    <div class="stat"><b id="st-imported">–</b><span>dubs imported</span></div>
+  </div>
+  <section class="card">
+    <div class="row">
+      <h2 class="m0 grow">Checks</h2>
+      <button id="check-now" type="button" class="hide">Check now</button>
+    </div>
+    <div id="run-box" class="hide mt12">
+      <div class="bar"><div id="run-bar"></div></div>
+      <p class="help" id="run-text"></p>
+    </div>
+    <p id="last-run" class="muted"></p>
+    <p id="next-run" class="muted"></p>
+    <p id="approval-mode" class="help"></p>
+  </section>
+  </div>
+
+  <div id="tab-pending" class="hide">
+  <section class="card">
+    <div class="row">
+      <h2 class="m0 grow">Waiting for approval</h2>
+      <span class="admin-only row">
+        <button id="pend-approve-sel" type="button" class="sec">Approve selected</button>
+        <button id="pend-reject-sel" type="button" class="sec">Reject selected</button>
+        <button id="pend-approve-all" type="button">Approve all</button>
+      </span>
+    </div>
+    <p class="help">Approve sends the release to Sonarr, which downloads it and replaces the file. Reject means Dubarr never offers that release for the episode again.</p>
+    <div id="pend-list"></div>
+  </section>
+  </div>
+
+  <div id="tab-history" class="hide">
+  <section class="card">
+    <h2>History</h2>
+    <table><thead><tr><th>When</th><th>Episode</th><th>Release</th><th>Status</th></tr></thead>
+      <tbody id="hist-list"></tbody></table>
+  </section>
+  </div>
+
+  <div id="tab-activity" class="hide">
+  <section class="card">
+    <div class="row"><h2 class="m0 grow">Activity</h2>
+      <select id="act-kind"><option value="">Everything</option><option value="run">Checks</option>
+        <option value="find">Finds</option><option value="grab">Grabs</option><option value="import">Imports</option>
+        <option value="fail">Problems</option><option value="settings">Settings</option></select></div>
+    <table class="mt12"><thead><tr><th>When</th><th>What</th></tr></thead><tbody id="act-list"></tbody></table>
+  </section>
+  </div>
+
+  <div id="tab-series" class="hide">
   <div id="series-warning" class="warn hide"></div>
   <section class="card">
     <div class="row">
@@ -33,13 +95,30 @@
       <label class="chk"><input type="checkbox" id="series-watched"> Watched only</label>
       <button id="series-refresh" class="sec hide" type="button">Refresh from Sonarr</button>
     </div>
-    <p class="help" id="series-help">Tick the series Dubarr should watch for episodes with no English audio. Checking them comes next; for now this just builds your list.</p>
-    <table><thead><tr><th></th><th>Series</th><th>Type</th><th>Files</th><th>Watch</th></tr></thead>
+    <p class="help" id="series-help">Tick the series Dubarr should watch for episodes with no English audio. Click a title to see each episode.</p>
+    <table><thead><tr><th></th><th>Series</th><th>Type</th><th>Files</th><th>Without English</th><th>Watch</th></tr></thead>
       <tbody id="series-list"></tbody></table>
+  </section>
+  <section class="card hide" id="sd-card">
+    <div class="row">
+      <h2 class="m0 grow" id="sd-title"></h2>
+      <span class="admin-only row">
+        <button id="sd-check" type="button">Check this series</button>
+        <button id="sd-rescan" type="button" class="sec">Rescan in Sonarr</button>
+      </span>
+      <button id="sd-close" type="button" class="link">Close</button>
+    </div>
+    <p class="help">Audio comes from Sonarr's media info. "Unknown" files aren't searched unless you turn that on in Settings.</p>
+    <div id="sd-list"></div>
   </section>
   </div>
 
   <div id="tab-settings" class="hide">
+  <section class="card">
+    <h2>Checks and rules</h2>
+    <div id="rules-form" class="form2"></div>
+    <div class="mt12"><button id="rules-save" type="button">Save</button></div>
+  </section>
   <section class="card">
     <h2>Sonarr</h2>
     <div class="form">

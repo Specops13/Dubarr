@@ -2,6 +2,29 @@
 
 Install once with the `dubarr-compose.yaml` from any release page. It follows the `latest` image, so to update you just redeploy (pull) the stack in Dockhand.
 
+## v0.4.0 - 2026-12-11
+
+Dubarr now finds the missing dubs and gets Sonarr to grab them. This is the first version that does the real job.
+
+- **Dashboard** (first page): counts, last and next check, warnings, and **Check now** with live progress.
+- **How a check works:**
+  - Dubarr reads every file of your watched series from Sonarr and sorts each one by audio: English, no English, or unknown.
+  - For files with no English it searches your indexers through Sonarr and scores the results:
+    - It prefers dual audio (keeps the Japanese track), then an English dub.
+    - It refuses "Eng Sub" releases, releases of lower quality than your file, blocked qualities, oversized releases, and torrents with too few seeders.
+  - When three or more episodes of one season need a dub, it tries one season pack first.
+- **Pending** tab: approval is on by default. Each find shows what it would replace, the release, and why it matched. You can approve, reject (never offered again), or skip the episode. Select several to approve or reject them together, or approve all. If a find is over 30 minutes old, Dubarr searches again first, because Sonarr only grabs from a recent search.
+- **History** tab: each grab is followed through Sonarr's queue and history until it's imported, fails, or Sonarr blocks the import (for example "not an upgrade"). Dubarr gives up after 48 hours.
+- **No dub yet?** Dubarr tries again after 7 days; after 10 tries the wait doubles, up to 60 days. Failed downloads are retried after a day, with a different release.
+- **Series** tab: click a series to see each episode's audio and state, and use Skip, Retry, Check this series or Rescan in Sonarr.
+- **Activity** tab: everything Dubarr did.
+- **Settings:** checks and rules (approval, schedule, search limits, sizes, seeders, retry timing, dub pattern and more).
+- **Schedule:** a daily check at 4 AM local time by default, at most 25 searches per check, 20 seconds apart.
+
+Still to come: Grab anyway and the Sonarr profile fixes (for releases Sonarr rejects as "not an upgrade"), and Discord alerts.
+
+To update: redeploy the stack in Dockhand.
+
 ## v0.3.0 - 2026-12-11
 
 Sonarr connection and your watch list. Dubarr reads from Sonarr but doesn't search or grab anything yet.

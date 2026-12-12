@@ -38,4 +38,20 @@ label{display:block;margin:10px 0 3px;color:#9fb0c0}.help{color:#6b7c8d;font-siz
 .poster{width:40px;height:60px;object-fit:cover;border-radius:4px;background:#0f1419;display:block}
 .poster.none{display:block}.ok{color:#86efac}
 .switch{display:inline-flex;align-items:center;gap:6px;margin:0;color:#e6edf3}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.stat{background:#161d25;border-radius:10px;padding:12px 14px}.stat b{display:block;font-size:24px}.stat span{color:#8a97a5;font-size:12px}
+.badge{background:#2563eb;color:#fff;border-radius:9px;padding:0 7px;font-size:11px;margin-left:4px}
+.bar{height:8px;background:#0f1419;border-radius:4px;overflow:hidden}.bar div{height:100%;width:0;background:#2563eb;transition:width .4s}
+.m0{margin:0}.find{display:grid;grid-template-columns:24px 44px 1fr auto;gap:10px;padding:12px 0;border-bottom:1px solid #222c36;align-items:start}
+.find:last-child{border-bottom:0}.find h3{margin:0 0 4px;font-size:14px}.find .rel{font:12px ui-monospace,monospace;word-break:break-all;color:#cbd5e1}
+.find .meta{color:#8a97a5;font-size:12px;margin-top:4px}.find .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.find .rej{color:#fbbf24;font-size:12px;margin-top:4px}
+.s-pending,.s-approved{background:#1e3a8a;color:#bfdbfe}.s-grabbed,.s-importing{background:#78350f;color:#fde68a}
+.s-imported,.s-upgraded,.s-english,.s-ok{background:#14532d;color:#bbf7d0}.s-failed,.s-import_blocked,.s-no_english{background:#7f1d1d;color:#fecaca}
+.s-rejected,.s-expired,.s-skipped,.s-unknown,.s-not_found,.s-candidate{background:#334155;color:#cbd5e1}
+.form2{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:4px 18px}.form2 input[type=text],.form2 input[type=number],.form2 textarea{width:100%}
+.form2 textarea{background:#0f1419;color:#e6edf3;border:1px solid #2c3a48;border-radius:6px;padding:7px 9px;font:12px ui-monospace,monospace;min-height:60px}
+.season{margin:14px 0 6px;display:flex;gap:8px;align-items:center}.season h3{margin:0}
+a.series-link{color:#e6edf3;text-decoration:none;cursor:pointer}a.series-link:hover{text-decoration:underline}
 @media(max-width:760px){.grid2{grid-template-columns:1fr}}
+@media(max-width:760px){.find{grid-template-columns:24px 1fr}.find img,.find .poster{display:none}.find .acts{grid-column:1/-1;justify-content:flex-start}}
