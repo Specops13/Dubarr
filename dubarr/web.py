@@ -25,7 +25,8 @@ from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 
-from dubarr import auth, db, qr, webauthn
+from dubarr import auth, db, engine, qr, webauthn
+from dubarr.sonarr import SonarrClient, SonarrError
 from dubarr.crypto import SecretBox
 
 log = logging.getLogger("dubarr.web")
@@ -874,6 +875,113 @@ class Handler(BaseHTTPRequestHandler):
         self.security(f"{me.username} removed user '{target['username']}' from {self.client_ip()}")
         return {"message": f"Removed {target['username']}"}
 
+    # ================================================================ settings
+
+    def get_settings(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Every setting; secrets only say whether they are set (admins only)."""
+        return {"settings": self.ctx.settings.public(),
+                "sonarr_reachable": self.ctx.settings.get("sonarr_reachable")}
+
+    def put_settings(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Save some settings (admins only).
+
+        A secret is replaced only by a non-empty value; list it in ``clear`` to remove it.
+        """
+        me = self.require_session()
+        data = self.read_json()
+        values = data.get("settings") or {}
+        clear = data.get("clear") or []
+        if not isinstance(values, dict) or not isinstance(clear, list):
+            raise HttpError(400, "Send {\"settings\": {...}}")
+        changes: dict[str, Any] = {}
+        for key, value in values.items():
+            spec = db.SETTINGS.get(key)
+            if spec is None:
+                raise HttpError(400, f"{key}: unknown setting")
+            if spec.secret and (value is None or value == ""):
+                continue
+            changes[key] = value
+        for key in clear:
+            if key not in db.SETTINGS or not db.SETTINGS[key].secret:
+                raise HttpError(400, f"{key}: only secrets can be cleared")
+            changes[key] = ""
+        if "sonarr_url" in changes and changes["sonarr_url"]:
+            changes["sonarr_url"] = str(changes["sonarr_url"]).strip().rstrip("/")
+        try:
+            saved = self.ctx.settings.set_many(changes)
+        except db.SettingError as err:
+            raise HttpError(400, str(err)) from None
+        if saved:
+            shown = ", ".join(sorted(saved))
+            db.log_activity(self.conn, "settings", f"{me.username} changed settings: {shown}")
+        if {"sonarr_url", "sonarr_api_key"} & set(saved):
+            self.ctx.settings.set_state("series_refreshed_at", 0)
+        return {"message": "Saved" if saved else "Nothing to change",
+                "settings": self.ctx.settings.public()}
+
+    def post_test_sonarr(self, _m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Try the Sonarr connection, with unsaved values if given (admins only)."""
+        data = self.read_json()
+        url = str(data.get("sonarr_url") or self.ctx.settings.get("sonarr_url") or "")
+        key = str(data.get("sonarr_api_key") or self.ctx.settings.get("sonarr_api_key") or "")
+        if not url:
+            raise HttpError(400, "Enter the Sonarr URL first")
+        if not key:
+            raise HttpError(400, "Enter the Sonarr API key first (Sonarr > Settings > General)")
+        try:
+            client = SonarrClient(url, key, timeout=10, retry_delays=())
+            status = client.system_status()
+        except SonarrError as err:
+            if not data.get("sonarr_url") and not data.get("sonarr_api_key"):
+                self.ctx.settings.set_state("sonarr_reachable", False)
+            # A failed test is a normal answer, not a failed request.
+            return {"ok": False, "error": err.message}
+        if not data.get("sonarr_url") and not data.get("sonarr_api_key"):
+            self.ctx.settings.set_state("sonarr_reachable", True)
+        name = f" ({status.instance_name})" if status.instance_name and status.instance_name != "Sonarr" else ""
+        return {"ok": True, "version": status.version,
+                "message": f"Connected to Sonarr {status.version}{name}"}
+
+    # ================================================================ series
+
+    def get_series(self, _m: re.Match[str], q: dict[str, str]) -> Any:
+        """Series from Sonarr (refreshed at most every 5 minutes)."""
+        warning = None
+        try:
+            engine.refresh_series(self.conn, self.ctx.settings, engine.make_client(self.ctx.settings),
+                                  force=q.get("refresh") == "1" and self.require_session().is_admin)
+        except SonarrError as err:
+            warning = err.message
+        sql = ("SELECT sonarr_id, title, year, series_type, original_language, poster_url, "
+               "monitored, episode_file_count, watched, last_checked_at, english_files, "
+               "missing_english_files, unknown_files FROM series WHERE removed_from_sonarr = 0")
+        args: list[Any] = []
+        if q.get("watched") == "1":
+            sql += " AND watched = 1"
+        if q.get("anime") == "1":
+            sql += " AND series_type = 'anime'"
+        if q.get("q"):
+            sql += " AND title LIKE ? ESCAPE '\\'"
+            needle = q["q"][:100].replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            args.append(f"%{needle}%")
+        rows = self.conn.execute(sql + " ORDER BY sort_title COLLATE NOCASE", args).fetchall()
+        return {"series": [dict(r) for r in rows], "warning": warning}
+
+    def post_series_watch(self, m: re.Match[str], _q: dict[str, str]) -> Any:
+        """Watch or stop watching a series (admins only)."""
+        me = self.require_session()
+        data = self.read_json()
+        watched = data.get("watched")
+        if not isinstance(watched, bool):
+            raise HttpError(400, "Send {\"watched\": true} or false")
+        row = engine.set_watched(self.conn, int(m.group(1)), watched)
+        if row is None:
+            raise HttpError(404, "No such series")
+        verb = "started watching" if watched else "stopped watching"
+        db.log_activity(self.conn, "settings", f"{me.username} {verb} {row['title']}",
+                        series_id=row["sonarr_id"])
+        return {"message": f"{'Watching' if watched else 'Stopped watching'} {row['title']}"}
+
     # ================================================================ activity
 
     def get_activity(self, _m: re.Match[str], q: dict[str, str]) -> Any:
@@ -947,5 +1055,10 @@ ROUTES: list[tuple[str, re.Pattern[str], Route, str]] = [
     ("POST", _r(r"/api/users/(\d+)"), Handler.post_user_update, ADMIN),
     ("POST", _r(r"/api/users/(\d+)/reset"), Handler.post_user_reset, ADMIN),
     ("POST", _r(r"/api/users/(\d+)/delete"), Handler.post_user_delete, ADMIN),
+    ("GET", _r(r"/api/settings"), Handler.get_settings, ADMIN),
+    ("PUT", _r(r"/api/settings"), Handler.put_settings, ADMIN),
+    ("POST", _r(r"/api/settings/test-sonarr"), Handler.post_test_sonarr, ADMIN),
+    ("GET", _r(r"/api/series"), Handler.get_series, USER),
+    ("POST", _r(r"/api/series/(\d+)/watch"), Handler.post_series_watch, ADMIN),
     ("GET", _r(r"/api/activity"), Handler.get_activity, USER),
 ]

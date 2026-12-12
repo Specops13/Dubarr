@@ -421,7 +421,7 @@ SETTINGS: dict[str, SettingDef] = {
 }
 
 # Internal state kept in the settings table but not editable from the UI.
-STATE_KEYS = {"next_run_at", "last_run_at", "sonarr_reachable"}
+STATE_KEYS = {"next_run_at", "last_run_at", "sonarr_reachable", "series_refreshed_at"}
 
 
 def validate_setting(key: str, value: Any) -> Any:

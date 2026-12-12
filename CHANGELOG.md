@@ -2,6 +2,20 @@
 
 Install once with the `dubarr-compose.yaml` from any release page. It follows the `latest` image, so to update you just redeploy (pull) the stack in Dockhand.
 
+## v0.3.0 - 2026-12-11
+
+Sonarr connection and your watch list. Dubarr reads from Sonarr but doesn't search or grab anything yet.
+
+- **Settings** tab (admins): Sonarr URL and API key, **Test connection** (it tries what you typed before you save), Save. The API key is stored encrypted and never shown again.
+- **Series** tab (now the first page): every series from Sonarr with posters, search, "Anime only" and "Watched only" filters, and a **Watch** switch for each series (admins only; viewers can look).
+- The list refreshes from Sonarr when you open the tab, at most every 5 minutes, or right away with **Refresh from Sonarr**. If Sonarr is down you still see the last list, with a warning saying why.
+- Dubarr retries Sonarr when it's briefly unavailable and explains common problems in plain words: wrong API key, wrong address or URL base, connection refused, no answer.
+- Under the hood, Dubarr can only change Sonarr in two ways on its own: grab a release, and ask Sonarr to rescan a series. Any other change (custom formats, quality profiles, manual imports) will need you to confirm a preview first.
+
+Try it: Settings → paste your Sonarr URL (as the Dubarr container can reach it, e.g. `http://<host-ip>:8989`) and API key (Sonarr → Settings → General) → Test connection → Save. Then tick the anime you want dubbed on the Series tab.
+
+To update: redeploy the stack in Dockhand.
+
 ## v0.2.2 - 2026-12-11
 
 - **Fix: passkeys behind Nginx Proxy Manager** (or any reverse proxy). Dubarr refused passkeys with "Passkeys only work over HTTPS" unless the proxy was listed in `TRUSTED_PROXIES` or `PUBLIC_URL` was set. It now takes the HTTPS address from the browser itself, so passkeys work behind any HTTPS proxy.

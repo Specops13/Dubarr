@@ -11,8 +11,10 @@
 <header>
   <h1>Dub<span>arr</span></h1>
   <nav id="nav">
-    <button type="button" data-tab="account" class="on">Account</button>
+    <button type="button" data-tab="series" class="on">Series</button>
+    <button type="button" data-tab="settings" id="nav-settings" class="hide">Settings</button>
     <button type="button" data-tab="users" id="nav-users" class="hide">Users</button>
+    <button type="button" data-tab="account">Account</button>
   </nav>
   <div class="spacer"></div>
   <span class="who" id="who"></span>
@@ -22,9 +24,41 @@
   <div id="pw-banner" class="warn hide">You're using a temporary or default password. Change it under Account › Password.</div>
   <div id="proxy-banner" class="warn hide">Dubarr is behind a reverse proxy at <code id="proxy-ip"></code> that isn't in <code>TRUSTED_PROXIES</code>, so it sees every visitor as that address. A few wrong passwords from anyone would lock everyone out, and sign-in cookies aren't marked Secure. Set the stack variable <code>TRUSTED_PROXIES</code> to <code id="proxy-ip2"></code> and redeploy.</div>
   <div id="nologin-banner" class="info hide">Sign-in is turned off (LOGIN_ENABLED=false). Only run like this behind another login.</div>
-  <p class="muted">Dubarr is still being built. The dashboard, series and Sonarr pages come next.</p>
+  <div id="tab-series">
+  <div id="series-warning" class="warn hide"></div>
+  <section class="card">
+    <div class="row">
+      <input id="series-q" class="grow" placeholder="Search series" maxlength="100">
+      <label class="chk"><input type="checkbox" id="series-anime" checked> Anime only</label>
+      <label class="chk"><input type="checkbox" id="series-watched"> Watched only</label>
+      <button id="series-refresh" class="sec hide" type="button">Refresh from Sonarr</button>
+    </div>
+    <p class="help" id="series-help">Tick the series Dubarr should watch for episodes with no English audio. Checking them comes next; for now this just builds your list.</p>
+    <table><thead><tr><th></th><th>Series</th><th>Type</th><th>Files</th><th>Watch</th></tr></thead>
+      <tbody id="series-list"></tbody></table>
+  </section>
+  </div>
 
-  <div id="tab-account">
+  <div id="tab-settings" class="hide">
+  <section class="card">
+    <h2>Sonarr</h2>
+    <div class="form">
+      <label for="set-sonarr-url">Sonarr URL</label>
+      <input id="set-sonarr-url" placeholder="http://192.168.1.10:8989" autocomplete="off">
+      <p class="help">The address Dubarr's container can reach. Include any URL base you set in Sonarr, for example http://host:8989/sonarr.</p>
+      <label for="set-sonarr-key">API key</label>
+      <input id="set-sonarr-key" type="password" autocomplete="off" placeholder="From Sonarr > Settings > General">
+      <p class="help" id="set-sonarr-key-help"></p>
+      <div class="row mt12">
+        <button id="set-sonarr-test" class="sec" type="button">Test connection</button>
+        <button id="set-sonarr-save" type="button">Save</button>
+      </div>
+      <p class="help" id="set-sonarr-result"></p>
+    </div>
+  </section>
+  </div>
+
+  <div id="tab-account" class="hide">
   <section class="card">
     <h2>Username</h2>
     <div class="form">

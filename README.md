@@ -2,7 +2,7 @@
 
 Self-hosted web app that watches the Sonarr anime series you pick, finds episode files with no English audio, and gets Sonarr to grab a dual-audio or English-dub release to replace them. See [SPEC.md](SPEC.md) for the full design.
 
-**Status:** under construction. Done so far: the app skeleton, database and settings; sign-in and security. Next: the Sonarr connection.
+**Status:** under construction. Done: sign-in, passkeys, users, the Sonarr connection and the watch list. Next: finding episodes with no English audio and picking releases.
 
 ## Install in Dockhand
 
@@ -51,5 +51,12 @@ docker compose -f compose.yaml -f compose.build.yaml up -d --build   # build and
 ```
 
 Releasing: add a section to `CHANGELOG.md`, raise `__version__` in `dubarr/__init__.py`, and push to `main`. GitHub Actions runs the tests, tags `vX.Y.Z`, publishes `ghcr.io/specops13/dubarr:X.Y.Z` and `:latest` (amd64 and arm64), checks it starts, and creates the release with `dubarr-compose.yaml` attached.
+
+A fake Sonarr with sample anime is included for trying things without touching your real one:
+
+```sh
+python3 tests/fakes/fake_sonarr.py --port 8989    # API key: test
+DATA_DIR=./data SONARR_URL=http://127.0.0.1:8989 SONARR_API_KEY=test python3 app.py
+```
 
 Passkeys can be tried locally at `http://localhost:8191` (browsers allow `localhost` without HTTPS).

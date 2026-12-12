@@ -55,6 +55,8 @@
     if (!$("un-new").dataset.edited) $("un-new").value = me.username;
     $("un-role").textContent = "(" + me.role + ")";
     $("nav-users").classList.toggle("hide", me.role !== "admin");
+    $("nav-settings").classList.toggle("hide", me.role !== "admin");
+    $("series-refresh").classList.toggle("hide", me.role !== "admin");
     $("sec-card").classList.toggle("hide", me.role !== "admin");
     $("pw-banner").classList.toggle("hide", !me.must_change_password);
     $("nologin-banner").classList.toggle("hide", me.login_enabled);
@@ -183,16 +185,103 @@
     }
   }
 
+  // ---------------------------------------------------------------- series
+  let seriesTimer = 0;
+  async function loadSeries(refresh) {
+    const params = new URLSearchParams();
+    if ($("series-q").value.trim()) params.set("q", $("series-q").value.trim());
+    if ($("series-anime").checked) params.set("anime", "1");
+    if ($("series-watched").checked) params.set("watched", "1");
+    if (refresh) params.set("refresh", "1");
+    const r = await getJSON("/api/series?" + params);
+    $("series-warning").textContent = r.warning || "";
+    $("series-warning").classList.toggle("hide", !r.warning);
+    const tb = $("series-list");
+    tb.replaceChildren();
+    if (!r.series || !r.series.length) return emptyRow(tb, 5, r.warning ? "Nothing to show yet." : "No series match.");
+    for (const s of r.series) {
+      const tr = document.createElement("tr");
+      const pc = cell(tr, "");
+      if (s.poster_url) {
+        const img = document.createElement("img");
+        img.className = "poster"; img.loading = "lazy"; img.alt = ""; img.referrerPolicy = "no-referrer";
+        img.src = s.poster_url;
+        img.addEventListener("error", () => img.replaceWith(Object.assign(document.createElement("div"), {className: "poster none"})));
+        pc.appendChild(img);
+      } else {
+        pc.appendChild(Object.assign(document.createElement("div"), {className: "poster none"}));
+      }
+      cell(tr, s.title + (s.year ? " (" + s.year + ")" : "") + (s.monitored ? "" : " · not monitored in Sonarr"));
+      cell(tr, s.series_type === "anime" ? "Anime" : s.series_type === "daily" ? "Daily" : "Standard");
+      cell(tr, String(s.episode_file_count));
+      const wc = cell(tr, "");
+      const lab = document.createElement("label");
+      lab.className = "switch";
+      const box = document.createElement("input");
+      box.type = "checkbox"; box.checked = !!s.watched; box.disabled = me.role !== "admin";
+      box.setAttribute("aria-label", "Watch " + s.title);
+      box.addEventListener("change", async () => {
+        const res = await post("/api/series/" + s.sonarr_id + "/watch", {watched: box.checked});
+        if (res.error) box.checked = !box.checked;
+        say(res);
+      });
+      lab.appendChild(box);
+      lab.appendChild(document.createTextNode(s.watched ? "Watching" : ""));
+      box.addEventListener("change", () => { lab.lastChild.textContent = box.checked ? "Watching" : ""; });
+      wc.appendChild(lab);
+      tb.appendChild(tr);
+    }
+  }
+  $("series-q").addEventListener("input", () => { clearTimeout(seriesTimer); seriesTimer = setTimeout(() => loadSeries(false), 250); });
+  $("series-anime").addEventListener("change", () => loadSeries(false));
+  $("series-watched").addEventListener("change", () => loadSeries(false));
+  $("series-refresh").addEventListener("click", () => loadSeries(true));
+
+  // ---------------------------------------------------------------- settings
+  async function loadSettings() {
+    if (me.role !== "admin") return;
+    const r = await getJSON("/api/settings");
+    const s = r.settings || {};
+    if (!$("set-sonarr-url").dataset.edited) $("set-sonarr-url").value = s.sonarr_url || "";
+    $("set-sonarr-key").placeholder = s.sonarr_api_key && s.sonarr_api_key.set
+      ? "•••••• saved (type a new key to replace it)" : "From Sonarr > Settings > General";
+    $("set-sonarr-key-help").textContent = s.sonarr_api_key && s.sonarr_api_key.set
+      ? "A key is saved. It's stored encrypted and never shown again." : "";
+  }
+  $("set-sonarr-url").addEventListener("input", () => { $("set-sonarr-url").dataset.edited = "1"; });
+  function result(r) {
+    $("set-sonarr-result").textContent = r.error || r.message || "";
+    $("set-sonarr-result").className = "help " + (r.error ? "err" : "ok");
+  }
+  $("set-sonarr-test").addEventListener("click", async () => {
+    $("set-sonarr-result").textContent = "Testing…"; $("set-sonarr-result").className = "help";
+    result(await post("/api/settings/test-sonarr", {sonarr_url: $("set-sonarr-url").value.trim(),
+                                                    sonarr_api_key: $("set-sonarr-key").value.trim()}));
+  });
+  $("set-sonarr-save").addEventListener("click", async () => {
+    const r = await api("PUT", "/api/settings", {settings: {sonarr_url: $("set-sonarr-url").value.trim(),
+                                                           sonarr_api_key: $("set-sonarr-key").value.trim()}});
+    say(r);
+    if (!r.error) { $("set-sonarr-key").value = ""; delete $("set-sonarr-url").dataset.edited; loadSettings(); }
+  });
+
+  const TABS = ["series", "settings", "users", "account"];
   function showTab(name) {
     for (const b of document.querySelectorAll("#nav button")) b.classList.toggle("on", b.dataset.tab === name);
-    $("tab-account").classList.toggle("hide", name !== "account");
-    $("tab-users").classList.toggle("hide", name !== "users");
+    for (const t of TABS) $("tab-" + t).classList.toggle("hide", name !== t);
+    if (name === "series") loadSeries(false);
+    if (name === "settings") loadSettings();
   }
   for (const b of document.querySelectorAll("#nav button")) b.addEventListener("click", () => showTab(b.dataset.tab));
 
   async function refresh() {
     await loadMe();
     loadPasskeys(); loadSessions(); loadSecurity(); loadUsers();
+  }
+  async function api(method, url, body) {
+    const r = await fetch(url, {method, headers: {"Content-Type": "application/json"},
+                                body: JSON.stringify(body || {}), credentials: "same-origin"});
+    try { return await r.json(); } catch (e) { return {error: "Unexpected reply (" + r.status + ")"}; }
   }
 
   $("un-new").addEventListener("input", () => { $("un-new").dataset.edited = "1"; });
@@ -259,5 +348,5 @@
 
   $("sess-revoke").addEventListener("click", async () => { say(await post("/api/account/sessions/revoke-others")); refresh(); });
 
-  refresh();
+  refresh().then(() => showTab("series"));
 })();

@@ -1,0 +1,1431 @@
+{
+ "api_key": "test",
+ "system_status": {
+  "appName": "Sonarr",
+  "instanceName": "Sonarr",
+  "version": "4.0.15.2941",
+  "isDocker": true,
+  "osName": "ubuntu",
+  "authentication": "forms",
+  "urlBase": "",
+  "branch": "main"
+ },
+ "health": [],
+ "series": [
+  {
+   "id": 1,
+   "title": "Frieren: Beyond Journey's End",
+   "sortTitle": "frieren: beyond journey's end",
+   "status": "continuing",
+   "ended": false,
+   "year": 2023,
+   "seriesType": "anime",
+   "originalLanguage": {
+    "id": 8,
+    "name": "Japanese"
+   },
+   "monitored": true,
+   "qualityProfileId": 1,
+   "path": "/tv/Frieren: Beyond Journey's End",
+   "titleSlug": "frieren-beyond-journeys-end",
+   "tvdbId": 100001,
+   "images": [
+    {
+     "coverType": "poster",
+     "url": "/MediaCover/1/poster.jpg",
+     "remoteUrl": "https://artworks.thetvdb.com/banners/posters/100001-1.jpg"
+    }
+   ],
+   "remotePoster": "https://artworks.thetvdb.com/banners/posters/100001-1.jpg",
+   "seasons": [
+    {
+     "seasonNumber": 1,
+     "monitored": true
+    }
+   ],
+   "statistics": {
+    "seasonCount": 1,
+    "episodeFileCount": 4,
+    "episodeCount": 4,
+    "totalEpisodeCount": 5,
+    "sizeOnDisk": 5600000000,
+    "releaseGroups": [],
+    "percentOfEpisodes": 100.0
+   }
+  },
+  {
+   "id": 2,
+   "title": "Spy x Family",
+   "sortTitle": "spy x family",
+   "status": "continuing",
+   "ended": false,
+   "year": 2022,
+   "seriesType": "anime",
+   "originalLanguage": {
+    "id": 8,
+    "name": "Japanese"
+   },
+   "monitored": true,
+   "qualityProfileId": 1,
+   "path": "/tv/Spy x Family",
+   "titleSlug": "spy-x-family",
+   "tvdbId": 100002,
+   "images": [
+    {
+     "coverType": "poster",
+     "url": "/MediaCover/2/poster.jpg",
+     "remoteUrl": "https://artworks.thetvdb.com/banners/posters/100002-1.jpg"
+    }
+   ],
+   "remotePoster": "https://artworks.thetvdb.com/banners/posters/100002-1.jpg",
+   "seasons": [
+    {
+     "seasonNumber": 1,
+     "monitored": true
+    }
+   ],
+   "statistics": {
+    "seasonCount": 1,
+    "episodeFileCount": 2,
+    "episodeCount": 2,
+    "totalEpisodeCount": 3,
+    "sizeOnDisk": 2800000000,
+    "releaseGroups": [],
+    "percentOfEpisodes": 100.0
+   }
+  },
+  {
+   "id": 3,
+   "title": "Severance",
+   "sortTitle": "severance",
+   "status": "continuing",
+   "ended": false,
+   "year": 2022,
+   "seriesType": "standard",
+   "originalLanguage": {
+    "id": 1,
+    "name": "English"
+   },
+   "monitored": true,
+   "qualityProfileId": 2,
+   "path": "/tv/Severance",
+   "titleSlug": "severance",
+   "tvdbId": 100003,
+   "images": [
+    {
+     "coverType": "poster",
+     "url": "/MediaCover/3/poster.jpg",
+     "remoteUrl": "https://artworks.thetvdb.com/banners/posters/100003-1.jpg"
+    }
+   ],
+   "remotePoster": "https://artworks.thetvdb.com/banners/posters/100003-1.jpg",
+   "seasons": [
+    {
+     "seasonNumber": 1,
+     "monitored": true
+    }
+   ],
+   "statistics": {
+    "seasonCount": 1,
+    "episodeFileCount": 1,
+    "episodeCount": 1,
+    "totalEpisodeCount": 2,
+    "sizeOnDisk": 1400000000,
+    "releaseGroups": [],
+    "percentOfEpisodes": 100.0
+   }
+  },
+  {
+   "id": 4,
+   "title": "Dungeon Meshi",
+   "sortTitle": "dungeon meshi",
+   "status": "continuing",
+   "ended": false,
+   "year": 2024,
+   "seriesType": "anime",
+   "originalLanguage": {
+    "id": 8,
+    "name": "Japanese"
+   },
+   "monitored": true,
+   "qualityProfileId": 1,
+   "path": "/tv/Dungeon Meshi",
+   "titleSlug": "dungeon-meshi",
+   "tvdbId": 100004,
+   "images": [
+    {
+     "coverType": "poster",
+     "url": "/MediaCover/4/poster.jpg",
+     "remoteUrl": "https://artworks.thetvdb.com/banners/posters/100004-1.jpg"
+    }
+   ],
+   "remotePoster": "https://artworks.thetvdb.com/banners/posters/100004-1.jpg",
+   "seasons": [
+    {
+     "seasonNumber": 1,
+     "monitored": true
+    }
+   ],
+   "statistics": {
+    "seasonCount": 1,
+    "episodeFileCount": 3,
+    "episodeCount": 3,
+    "totalEpisodeCount": 4,
+    "sizeOnDisk": 4200000000,
+    "releaseGroups": [],
+    "percentOfEpisodes": 100.0
+   }
+  }
+ ],
+ "episodefiles": {
+  "1": [
+   {
+    "id": 101,
+    "seriesId": 1,
+    "seasonNumber": 1,
+    "relativePath": "Season 01/Frieren Beyond Journey's End - S01E01 - Episode 1 [Bluray-1080p].mkv",
+    "path": "/tv/Frieren Beyond Journey's End/Season 01/Frieren Beyond Journey's End - S01E01.mkv",
+    "size": 1400000001,
+    "dateAdded": "2026-11-01T12:00:00Z",
+    "releaseGroup": "SubsPlease",
+    "languages": [
+     {
+      "id": 8,
+      "name": "Japanese"
+     },
+     {
+      "id": 1,
+      "name": "English"
+     }
+    ],
+    "quality": {
+     "quality": {
+      "id": 7,
+      "name": "Bluray-1080p",
+      "source": "bluray",
+      "resolution": 1080
+     },
+     "revision": {
+      "version": 1,
+      "real": 0,
+      "isRepack": false
+     }
+    },
+    "customFormats": [],
+    "customFormatScore": 0,
+    "indexerFlags": 0,
+    "releaseType": "singleEpisode",
+    "qualityCutoffNotMet": false,
+    "mediaInfo": {
+     "id": 0,
+     "audioBitrate": 192000,
+     "audioChannels": 2,
+     "audioCodec": "AAC",
+     "audioLanguages": "jpn/eng",
+     "audioStreamCount": 2,
+     "videoBitDepth": 10,
+     "videoBitrate": 0,
+     "videoCodec": "x265",
+     "videoFps": 23.976,
+     "videoDynamicRange": "",
+     "videoDynamicRangeType": "",
+     "resolution": "1920x1080",
+     "runTime": "23:40",
+     "scanType": "Progressive",
+     "subtitles": "eng"
+    }
+   },
+   {
+    "id": 102,
+    "seriesId": 1,
+    "seasonNumber": 1,
+    "relativePath": "Season 01/Frieren Beyond Journey's End - S01E02 - Episode 2 [Bluray-1080p].mkv",
+    "path": "/tv/Frieren Beyond Journey's End/Season 01/Frieren Beyond Journey's End - S01E02.mkv",
+    "size": 1400000002,
+    "dateAdded": "2026-11-01T12:00:00Z",
+    "releaseGroup": "SubsPlease",
+    "languages": [
+     {
+      "id": 8,
+      "name": "Japanese"
+     }
+    ],
+    "quality": {
+     "quality": {
+      "id": 7,
+      "name": "Bluray-1080p",
+      "source": "bluray",
+      "resolution": 1080
+     },
+     "revision": {
+      "version": 1,
+      "real": 0,
+      "isRepack": false
+     }
+    },
+    "customFormats": [],
+    "customFormatScore": 0,
+    "indexerFlags": 0,
+    "releaseType": "singleEpisode",
+    "qualityCutoffNotMet": false,
+    "mediaInfo": {
+     "id": 0,
+     "audioBitrate": 192000,
+     "audioChannels": 2,
+     "audioCodec": "AAC",
+     "audioLanguages": "jpn",
+     "audioStreamCount": 1,
+     "videoBitDepth": 10,
+     "videoBitrate": 0,
+     "videoCodec": "x265",
+     "videoFps": 23.976,
+     "videoDynamicRange": "",
+     "videoDynamicRangeType": "",
+     "resolution": "1920x1080",
+     "runTime": "23:40",
+     "scanType": "Progressive",
+     "subtitles": "eng"
+    }
+   },
+   {
+    "id": 103,
+    "seriesId": 1,
+    "seasonNumber": 1,
+    "relativePath": "Season 01/Frieren Beyond Journey's End - S01E03 - Episode 3 [Bluray-1080p].mkv",
+    "path": "/tv/Frieren Beyond Journey's End/Season 01/Frieren Beyond Journey's End - S01E03.mkv",
+    "size": 1400000003,
+    "dateAdded": "2026-11-01T12:00:00Z",
+    "releaseGroup": "SubsPlease",
+    "languages": [
+     {
+      "id": 8,
+      "name": "Japanese"
+     }
+    ],
+    "quality": {
+     "quality": {
+      "id": 7,
+      "name": "Bluray-1080p",
+      "source": "bluray",
+      "resolution": 1080
+     },
+     "revision": {
+      "version": 1,
+      "real": 0,
+      "isRepack": false
+     }
+    },
+    "customFormats": [],
+    "customFormatScore": 0,
+    "indexerFlags": 0,
+    "releaseType": "singleEpisode",
+    "qualityCutoffNotMet": false,
+    "mediaInfo": {
+     "id": 0,
+     "audioBitrate": 192000,
+     "audioChannels": 2,
+     "audioCodec": "AAC",
+     "audioLanguages": "Japanese",
+     "audioStreamCount": 1,
+     "videoBitDepth": 10,
+     "videoBitrate": 0,
+     "videoCodec": "x265",
+     "videoFps": 23.976,
+     "videoDynamicRange": "",
+     "videoDynamicRangeType": "",
+     "resolution": "1920x1080",
+     "runTime": "23:40",
+     "scanType": "Progressive",
+     "subtitles": "eng"
+    }
+   },
+   {
+    "id": 104,
+    "seriesId": 1,
+    "seasonNumber": 1,
+    "relativePath": "Season 01/Frieren Beyond Journey's End - S01E04 - Episode 4 [Bluray-1080p].mkv",
+    "path": "/tv/Frieren Beyond Journey's End/Season 01/Frieren Beyond Journey's End - S01E04.mkv",
+    "size": 1400000004,
+    "dateAdded": "2026-11-01T12:00:00Z",
+    "releaseGroup": "SubsPlease",
+    "languages": [
+     {
+      "id": 8,
+      "name": "Japanese"
+     }
+    ],
+    "quality": {
+     "quality": {
+      "id": 7,
+      "name": "Bluray-1080p",
+      "source": "bluray",
+      "resolution": 1080
+     },
+     "revision": {
+      "version": 1,
+      "real": 0,
+      "isRepack": false
+     }
+    },
+    "customFormats": [],
+    "customFormatScore": 0,
+    "indexerFlags": 0,
+    "releaseType": "singleEpisode",
+    "qualityCutoffNotMet": false,
+    "mediaInfo": {
+     "id": 0,
+     "audioBitrate": 192000,
+     "audioChannels": 2,
+     "audioCodec": "AAC",
+     "audioLanguages": "",
+     "audioStreamCount": 1,
+     "videoBitDepth": 10,
+     "videoBitrate": 0,
+     "videoCodec": "x265",
+     "videoFps": 23.976,
+     "videoDynamicRange": "",
+     "videoDynamicRangeType": "",
+     "resolution": "1920x1080",
+     "runTime": "23:40",
+     "scanType": "Progressive",
+     "subtitles": "eng"
+    }
+   }
+  ],
+  "2": [
+   {
+    "id": 201,
+    "seriesId": 2,
+    "seasonNumber": 1,
+    "relativePath": "Season 01/Spy x Family - S01E01 - Episode 1 [Bluray-1080p].mkv",
+    "path": "/tv/Spy x Family/Season 01/Spy x Family - S01E01.mkv",
+    "size": 1400000001,
+    "dateAdded": "2026-11-01T12:00:00Z",
+    "releaseGroup": "SubsPlease",
+    "languages": [
+     {
+      "id": 1,
+      "name": "English"
+     },
+     {
+      "id": 8,
+      "name": "Japanese"
+     }
+    ],
+    "quality": {
+     "quality": {
+      "id": 7,
+      "name": "Bluray-1080p",
+      "source": "bluray",
+      "resolution": 1080
+     },
+     "revision": {
+      "version": 1,
+      "real": 0,
+      "isRepack": false
+     }
+    },
+    "customFormats": [],
+    "customFormatScore": 0,
+    "indexerFlags": 0,
+    "releaseType": "singleEpisode",
+    "qualityCutoffNotMet": false,
+    "mediaInfo": {
+     "id": 0,
+     "audioBitrate": 192000,
+     "audioChannels": 2,
+     "audioCodec": "AAC",
+     "audioLanguages": "eng/jpn",
+     "audioStreamCount": 2,
+     "videoBitDepth": 10,
+     "videoBitrate": 0,
+     "videoCodec": "x265",
+     "videoFps": 23.976,
+     "videoDynamicRange": "",
+     "videoDynamicRangeType": "",
+     "resolution": "1920x1080",
+     "runTime": "23:40",
+     "scanType": "Progressive",
+     "subtitles": "eng"
+    }
+   },
+   {
+    "id": 202,
+    "seriesId": 2,
+    "seasonNumber": 1,
+    "relativePath": "Season 01/Spy x Family - S01E02 - Episode 2 [Bluray-1080p].mkv",
+    "path": "/tv/Spy x Family/Season 01/Spy x Family - S01E02.mkv",
+    "size": 1400000002,
+    "dateAdded": "2026-11-01T12:00:00Z",
+    "releaseGroup": "SubsPlease",
+    "languages": [
+     {
+      "id": 1,
+      "name": "English"
+     },
+     {
+      "id": 8,
+      "name": "Japanese"
+     }
+    ],
+    "quality": {
+     "quality": {
+      "id": 7,
+      "name": "Bluray-1080p",
+      "source": "bluray",
+      "resolution": 1080
+     },
+     "revision": {
+      "version": 1,
+      "real": 0,
+      "isRepack": false
+     }
+    },
+    "customFormats": [],
+    "customFormatScore": 0,
+    "indexerFlags": 0,
+    "releaseType": "singleEpisode",
+    "qualityCutoffNotMet": false,
+    "mediaInfo": {
+     "id": 0,
+     "audioBitrate": 192000,
+     "audioChannels": 2,
+     "audioCodec": "AAC",
+     "audioLanguages": "English/Japanese",
+     "audioStreamCount": 2,
+     "videoBitDepth": 10,
+     "videoBitrate": 0,
+     "videoCodec": "x265",
+     "videoFps": 23.976,
+     "videoDynamicRange": "",
+     "videoDynamicRangeType": "",
+     "resolution": "1920x1080",
+     "runTime": "23:40",
+     "scanType": "Progressive",
+     "subtitles": "eng"
+    }
+   }
+  ],
+  "3": [
+   {
+    "id": 301,
+    "seriesId": 3,
+    "seasonNumber": 1,
+    "relativePath": "Season 01/Severance - S01E01 - Episode 1 [Bluray-1080p].mkv",
+    "path": "/tv/Severance/Season 01/Severance - S01E01.mkv",
+    "size": 1400000001,
+    "dateAdded": "2026-11-01T12:00:00Z",
+    "releaseGroup": "SubsPlease",
+    "languages": [
+     {
+      "id": 1,
+      "name": "English"
+     }
+    ],
+    "quality": {
+     "quality": {
+      "id": 3,
+      "name": "WEBDL-1080p",
+      "source": "web",
+      "resolution": 1080
+     },
+     "revision": {
+      "version": 1,
+      "real": 0,
+      "isRepack": false
+     }
+    },
+    "customFormats": [],
+    "customFormatScore": 0,
+    "indexerFlags": 0,
+    "releaseType": "singleEpisode",
+    "qualityCutoffNotMet": false,
+    "mediaInfo": {
+     "id": 0,
+     "audioBitrate": 192000,
+     "audioChannels": 2,
+     "audioCodec": "AAC",
+     "audioLanguages": "eng",
+     "audioStreamCount": 1,
+     "videoBitDepth": 10,
+     "videoBitrate": 0,
+     "videoCodec": "x265",
+     "videoFps": 23.976,
+     "videoDynamicRange": "",
+     "videoDynamicRangeType": "",
+     "resolution": "1920x1080",
+     "runTime": "23:40",
+     "scanType": "Progressive",
+     "subtitles": "eng"
+    }
+   }
+  ],
+  "4": [
+   {
+    "id": 401,
+    "seriesId": 4,
+    "seasonNumber": 1,
+    "relativePath": "Season 01/Dungeon Meshi - S01E01 - Episode 1 [Bluray-1080p].mkv",
+    "path": "/tv/Dungeon Meshi/Season 01/Dungeon Meshi - S01E01.mkv",
+    "size": 1400000001,
+    "dateAdded": "2026-11-01T12:00:00Z",
+    "releaseGroup": "SubsPlease",
+    "languages": [
+     {
+      "id": 8,
+      "name": "Japanese"
+     }
+    ],
+    "quality": {
+     "quality": {
+      "id": 3,
+      "name": "WEBDL-1080p",
+      "source": "web",
+      "resolution": 1080
+     },
+     "revision": {
+      "version": 1,
+      "real": 0,
+      "isRepack": false
+     }
+    },
+    "customFormats": [],
+    "customFormatScore": 0,
+    "indexerFlags": 0,
+    "releaseType": "singleEpisode",
+    "qualityCutoffNotMet": false,
+    "mediaInfo": {
+     "id": 0,
+     "audioBitrate": 192000,
+     "audioChannels": 2,
+     "audioCodec": "AAC",
+     "audioLanguages": "jpn",
+     "audioStreamCount": 1,
+     "videoBitDepth": 10,
+     "videoBitrate": 0,
+     "videoCodec": "x265",
+     "videoFps": 23.976,
+     "videoDynamicRange": "",
+     "videoDynamicRangeType": "",
+     "resolution": "1920x1080",
+     "runTime": "23:40",
+     "scanType": "Progressive",
+     "subtitles": "eng"
+    }
+   },
+   {
+    "id": 402,
+    "seriesId": 4,
+    "seasonNumber": 1,
+    "relativePath": "Season 01/Dungeon Meshi - S01E02 - Episode 2 [Bluray-1080p].mkv",
+    "path": "/tv/Dungeon Meshi/Season 01/Dungeon Meshi - S01E02.mkv",
+    "size": 1400000002,
+    "dateAdded": "2026-11-01T12:00:00Z",
+    "releaseGroup": "SubsPlease",
+    "languages": [
+     {
+      "id": 8,
+      "name": "Japanese"
+     }
+    ],
+    "quality": {
+     "quality": {
+      "id": 3,
+      "name": "WEBDL-1080p",
+      "source": "web",
+      "resolution": 1080
+     },
+     "revision": {
+      "version": 1,
+      "real": 0,
+      "isRepack": false
+     }
+    },
+    "customFormats": [],
+    "customFormatScore": 0,
+    "indexerFlags": 0,
+    "releaseType": "singleEpisode",
+    "qualityCutoffNotMet": false,
+    "mediaInfo": {
+     "id": 0,
+     "audioBitrate": 192000,
+     "audioChannels": 2,
+     "audioCodec": "AAC",
+     "audioLanguages": "jpn",
+     "audioStreamCount": 1,
+     "videoBitDepth": 10,
+     "videoBitrate": 0,
+     "videoCodec": "x265",
+     "videoFps": 23.976,
+     "videoDynamicRange": "",
+     "videoDynamicRangeType": "",
+     "resolution": "1920x1080",
+     "runTime": "23:40",
+     "scanType": "Progressive",
+     "subtitles": "eng"
+    }
+   },
+   {
+    "id": 403,
+    "seriesId": 4,
+    "seasonNumber": 1,
+    "relativePath": "Season 01/Dungeon Meshi - S01E03 - Episode 3 [Bluray-1080p].mkv",
+    "path": "/tv/Dungeon Meshi/Season 01/Dungeon Meshi - S01E03.mkv",
+    "size": 1400000003,
+    "dateAdded": "2026-11-01T12:00:00Z",
+    "releaseGroup": "SubsPlease",
+    "languages": [
+     {
+      "id": 8,
+      "name": "Japanese"
+     }
+    ],
+    "quality": {
+     "quality": {
+      "id": 3,
+      "name": "WEBDL-1080p",
+      "source": "web",
+      "resolution": 1080
+     },
+     "revision": {
+      "version": 1,
+      "real": 0,
+      "isRepack": false
+     }
+    },
+    "customFormats": [],
+    "customFormatScore": 0,
+    "indexerFlags": 0,
+    "releaseType": "singleEpisode",
+    "qualityCutoffNotMet": false,
+    "mediaInfo": {
+     "id": 0,
+     "audioBitrate": 192000,
+     "audioChannels": 2,
+     "audioCodec": "AAC",
+     "audioLanguages": "jpn",
+     "audioStreamCount": 1,
+     "videoBitDepth": 10,
+     "videoBitrate": 0,
+     "videoCodec": "x265",
+     "videoFps": 23.976,
+     "videoDynamicRange": "",
+     "videoDynamicRangeType": "",
+     "resolution": "1920x1080",
+     "runTime": "23:40",
+     "scanType": "Progressive",
+     "subtitles": "eng"
+    }
+   }
+  ]
+ },
+ "episodes": {
+  "1": [
+   {
+    "id": 1001,
+    "seriesId": 1,
+    "tvdbId": 501001,
+    "episodeFileId": 101,
+    "seasonNumber": 1,
+    "episodeNumber": 1,
+    "title": "The Journey's End",
+    "airDate": "2026-10-01",
+    "airDateUtc": "2026-10-01T15:00:00Z",
+    "runtime": 24,
+    "hasFile": true,
+    "monitored": true,
+    "absoluteEpisodeNumber": 1,
+    "unverifiedSceneNumbering": false
+   },
+   {
+    "id": 1002,
+    "seriesId": 1,
+    "tvdbId": 501002,
+    "episodeFileId": 102,
+    "seasonNumber": 1,
+    "episodeNumber": 2,
+    "title": "It Didn't Have to Be Magic",
+    "airDate": "2026-10-02",
+    "airDateUtc": "2026-10-02T15:00:00Z",
+    "runtime": 24,
+    "hasFile": true,
+    "monitored": true,
+    "absoluteEpisodeNumber": 2,
+    "unverifiedSceneNumbering": false
+   },
+   {
+    "id": 1003,
+    "seriesId": 1,
+    "tvdbId": 501003,
+    "episodeFileId": 103,
+    "seasonNumber": 1,
+    "episodeNumber": 3,
+    "title": "Killing Magic",
+    "airDate": "2026-10-03",
+    "airDateUtc": "2026-10-03T15:00:00Z",
+    "runtime": 24,
+    "hasFile": true,
+    "monitored": true,
+    "absoluteEpisodeNumber": 3,
+    "unverifiedSceneNumbering": false
+   },
+   {
+    "id": 1004,
+    "seriesId": 1,
+    "tvdbId": 501004,
+    "episodeFileId": 104,
+    "seasonNumber": 1,
+    "episodeNumber": 4,
+    "title": "The Land Where Souls Rest",
+    "airDate": "2026-10-04",
+    "airDateUtc": "2026-10-04T15:00:00Z",
+    "runtime": 24,
+    "hasFile": true,
+    "monitored": true,
+    "absoluteEpisodeNumber": 4,
+    "unverifiedSceneNumbering": false
+   },
+   {
+    "id": 1005,
+    "seriesId": 1,
+    "tvdbId": 501005,
+    "episodeFileId": 0,
+    "seasonNumber": 1,
+    "episodeNumber": 5,
+    "title": "Phantoms of the Dead",
+    "airDate": "2026-10-05",
+    "airDateUtc": "2026-10-05T15:00:00Z",
+    "runtime": 24,
+    "hasFile": false,
+    "monitored": true,
+    "absoluteEpisodeNumber": 5,
+    "unverifiedSceneNumbering": false
+   }
+  ],
+  "2": [
+   {
+    "id": 2001,
+    "seriesId": 2,
+    "tvdbId": 502001,
+    "episodeFileId": 201,
+    "seasonNumber": 1,
+    "episodeNumber": 1,
+    "title": "Operation Strix",
+    "airDate": "2026-10-01",
+    "airDateUtc": "2026-10-01T15:00:00Z",
+    "runtime": 24,
+    "hasFile": true,
+    "monitored": true,
+    "absoluteEpisodeNumber": 1,
+    "unverifiedSceneNumbering": false
+   },
+   {
+    "id": 2002,
+    "seriesId": 2,
+    "tvdbId": 502002,
+    "episodeFileId": 202,
+    "seasonNumber": 1,
+    "episodeNumber": 2,
+    "title": "Secure a Wife",
+    "airDate": "2026-10-02",
+    "airDateUtc": "2026-10-02T15:00:00Z",
+    "runtime": 24,
+    "hasFile": true,
+    "monitored": true,
+    "absoluteEpisodeNumber": 2,
+    "unverifiedSceneNumbering": false
+   }
+  ],
+  "3": [
+   {
+    "id": 3001,
+    "seriesId": 3,
+    "tvdbId": 503001,
+    "episodeFileId": 301,
+    "seasonNumber": 1,
+    "episodeNumber": 1,
+    "title": "Good News About Hell",
+    "airDate": "2026-10-01",
+    "airDateUtc": "2026-10-01T15:00:00Z",
+    "runtime": 24,
+    "hasFile": true,
+    "monitored": true,
+    "absoluteEpisodeNumber": 1,
+    "unverifiedSceneNumbering": false
+   }
+  ],
+  "4": [
+   {
+    "id": 4001,
+    "seriesId": 4,
+    "tvdbId": 504001,
+    "episodeFileId": 401,
+    "seasonNumber": 1,
+    "episodeNumber": 1,
+    "title": "Hot Pot",
+    "airDate": "2026-10-01",
+    "airDateUtc": "2026-10-01T15:00:00Z",
+    "runtime": 24,
+    "hasFile": true,
+    "monitored": true,
+    "absoluteEpisodeNumber": 1,
+    "unverifiedSceneNumbering": false
+   },
+   {
+    "id": 4002,
+    "seriesId": 4,
+    "tvdbId": 504002,
+    "episodeFileId": 402,
+    "seasonNumber": 1,
+    "episodeNumber": 2,
+    "title": "Tart",
+    "airDate": "2026-10-02",
+    "airDateUtc": "2026-10-02T15:00:00Z",
+    "runtime": 24,
+    "hasFile": true,
+    "monitored": true,
+    "absoluteEpisodeNumber": 2,
+    "unverifiedSceneNumbering": false
+   },
+   {
+    "id": 4003,
+    "seriesId": 4,
+    "tvdbId": 504003,
+    "episodeFileId": 403,
+    "seasonNumber": 1,
+    "episodeNumber": 3,
+    "title": "Roast Basilisk",
+    "airDate": "2026-10-03",
+    "airDateUtc": "2026-10-03T15:00:00Z",
+    "runtime": 24,
+    "hasFile": true,
+    "monitored": true,
+    "absoluteEpisodeNumber": 3,
+    "unverifiedSceneNumbering": false
+   }
+  ]
+ },
+ "releases": {
+  "episode:1002": [
+   {
+    "guid": "guid-1002-dual",
+    "quality": {
+     "quality": {
+      "id": 7,
+      "name": "Bluray-1080p",
+      "source": "bluray",
+      "resolution": 1080
+     },
+     "revision": {
+      "version": 1,
+      "real": 0,
+      "isRepack": false
+     }
+    },
+    "qualityWeight": 1500,
+    "age": 10,
+    "size": 1500000000,
+    "indexerId": 1,
+    "indexer": "Nyaa",
+    "releaseGroup": "Group",
+    "title": "[Group] Frieren - S01E02 (BD 1080p) [Dual Audio]",
+    "fullSeason": false,
+    "seasonNumber": 1,
+    "languages": [
+     {
+      "id": 8,
+      "name": "Japanese"
+     },
+     {
+      "id": 1,
+      "name": "English"
+     }
+    ],
+    "seriesTitle": "",
+    "episodeNumbers": [
+     2
+    ],
+    "absoluteEpisodeNumbers": [],
+    "approved": true,
+    "temporarilyRejected": false,
+    "rejected": false,
+    "rejections": [],
+    "publishDate": "2026-12-01T10:00:00Z",
+    "downloadAllowed": true,
+    "customFormats": [],
+    "customFormatScore": 1500,
+    "protocol": "torrent",
+    "seeders": 50,
+    "leechers": 2,
+    "indexerFlags": 0
+   },
+   {
+    "guid": "guid-1002-engsub",
+    "quality": {
+     "quality": {
+      "id": 7,
+      "name": "Bluray-1080p",
+      "source": "bluray",
+      "resolution": 1080
+     },
+     "revision": {
+      "version": 1,
+      "real": 0,
+      "isRepack": false
+     }
+    },
+    "qualityWeight": 1500,
+    "age": 10,
+    "size": 1500000000,
+    "indexerId": 1,
+    "indexer": "Nyaa",
+    "releaseGroup": "Group",
+    "title": "[Subs] Frieren - S01E02 1080p [Eng Sub]",
+    "fullSeason": false,
+    "seasonNumber": 1,
+    "languages": [
+     {
+      "id": 8,
+      "name": "Japanese"
+     }
+    ],
+    "seriesTitle": "",
+    "episodeNumbers": [
+     2
+    ],
+    "absoluteEpisodeNumbers": [],
+    "approved": true,
+    "temporarilyRejected": false,
+    "rejected": false,
+    "rejections": [],
+    "publishDate": "2026-12-01T10:00:00Z",
+    "downloadAllowed": true,
+    "customFormats": [],
+    "customFormatScore": 0,
+    "protocol": "torrent",
+    "seeders": 50,
+    "leechers": 2,
+    "indexerFlags": 0
+   },
+   {
+    "guid": "guid-1002-jp",
+    "quality": {
+     "quality": {
+      "id": 7,
+      "name": "Bluray-1080p",
+      "source": "bluray",
+      "resolution": 1080
+     },
+     "revision": {
+      "version": 1,
+      "real": 0,
+      "isRepack": false
+     }
+    },
+    "qualityWeight": 1500,
+    "age": 10,
+    "size": 1500000000,
+    "indexerId": 1,
+    "indexer": "Nyaa",
+    "releaseGroup": "Group",
+    "title": "[Raw] Frieren - S01E02 (BD 1080p)",
+    "fullSeason": false,
+    "seasonNumber": 1,
+    "languages": [
+     {
+      "id": 8,
+      "name": "Japanese"
+     }
+    ],
+    "seriesTitle": "",
+    "episodeNumbers": [
+     2
+    ],
+    "absoluteEpisodeNumbers": [],
+    "approved": true,
+    "temporarilyRejected": false,
+    "rejected": false,
+    "rejections": [],
+    "publishDate": "2026-12-01T10:00:00Z",
+    "downloadAllowed": true,
+    "customFormats": [],
+    "customFormatScore": 0,
+    "protocol": "torrent",
+    "seeders": 50,
+    "leechers": 2,
+    "indexerFlags": 0
+   },
+   {
+    "guid": "guid-1002-dub720",
+    "quality": {
+     "quality": {
+      "id": 5,
+      "name": "WEBDL-720p",
+      "source": "web",
+      "resolution": 720
+     },
+     "revision": {
+      "version": 1,
+      "real": 0,
+      "isRepack": false
+     }
+    },
+    "qualityWeight": 900,
+    "age": 10,
+    "size": 1500000000,
+    "indexerId": 2,
+    "indexer": "NZBgeek",
+    "releaseGroup": "Group",
+    "title": "Frieren S01E02 720p WEB English Dub",
+    "fullSeason": false,
+    "seasonNumber": 1,
+    "languages": [
+     {
+      "id": 1,
+      "name": "English"
+     }
+    ],
+    "seriesTitle": "",
+    "episodeNumbers": [
+     2
+    ],
+    "absoluteEpisodeNumbers": [],
+    "approved": true,
+    "temporarilyRejected": false,
+    "rejected": false,
+    "rejections": [],
+    "publishDate": "2026-12-01T10:00:00Z",
+    "downloadAllowed": true,
+    "customFormats": [],
+    "customFormatScore": 0,
+    "protocol": "usenet",
+    "seeders": null,
+    "leechers": null,
+    "indexerFlags": 0
+   }
+  ],
+  "episode:1003": [
+   {
+    "guid": "guid-1003-jp",
+    "quality": {
+     "quality": {
+      "id": 7,
+      "name": "Bluray-1080p",
+      "source": "bluray",
+      "resolution": 1080
+     },
+     "revision": {
+      "version": 1,
+      "real": 0,
+      "isRepack": false
+     }
+    },
+    "qualityWeight": 1500,
+    "age": 10,
+    "size": 1500000000,
+    "indexerId": 1,
+    "indexer": "Nyaa",
+    "releaseGroup": "Group",
+    "title": "[Raw] Frieren - S01E03 (BD 1080p)",
+    "fullSeason": false,
+    "seasonNumber": 1,
+    "languages": [
+     {
+      "id": 8,
+      "name": "Japanese"
+     }
+    ],
+    "seriesTitle": "",
+    "episodeNumbers": [
+     3
+    ],
+    "absoluteEpisodeNumbers": [],
+    "approved": true,
+    "temporarilyRejected": false,
+    "rejected": false,
+    "rejections": [],
+    "publishDate": "2026-12-01T10:00:00Z",
+    "downloadAllowed": true,
+    "customFormats": [],
+    "customFormatScore": 0,
+    "protocol": "torrent",
+    "seeders": 50,
+    "leechers": 2,
+    "indexerFlags": 0
+   }
+  ],
+  "season:4:1": [
+   {
+    "guid": "guid-dm-s1-dual",
+    "quality": {
+     "quality": {
+      "id": 3,
+      "name": "WEBDL-1080p",
+      "source": "web",
+      "resolution": 1080
+     },
+     "revision": {
+      "version": 1,
+      "real": 0,
+      "isRepack": false
+     }
+    },
+    "qualityWeight": 1300,
+    "age": 10,
+    "size": 12000000000,
+    "indexerId": 1,
+    "indexer": "Nyaa",
+    "releaseGroup": "Group",
+    "title": "Dungeon Meshi S01 1080p WEB-DL Dual Audio",
+    "fullSeason": true,
+    "seasonNumber": 1,
+    "languages": [
+     {
+      "id": 8,
+      "name": "Japanese"
+     },
+     {
+      "id": 1,
+      "name": "English"
+     }
+    ],
+    "seriesTitle": "",
+    "episodeNumbers": [],
+    "absoluteEpisodeNumbers": [],
+    "approved": true,
+    "temporarilyRejected": false,
+    "rejected": false,
+    "rejections": [],
+    "publishDate": "2026-12-01T10:00:00Z",
+    "downloadAllowed": true,
+    "customFormats": [],
+    "customFormatScore": 0,
+    "protocol": "torrent",
+    "seeders": 50,
+    "leechers": 2,
+    "indexerFlags": 0
+   }
+  ]
+ },
+ "history": [],
+ "queue": [],
+ "commands": [],
+ "languages": [
+  {
+   "id": -1,
+   "name": "Any"
+  },
+  {
+   "id": -2,
+   "name": "Original"
+  },
+  {
+   "id": 0,
+   "name": "Unknown"
+  },
+  {
+   "id": 1,
+   "name": "English"
+  },
+  {
+   "id": 3,
+   "name": "Spanish"
+  },
+  {
+   "id": 8,
+   "name": "Japanese"
+  }
+ ],
+ "customformats": [
+  {
+   "id": 1,
+   "name": "Anime Dual Audio",
+   "includeCustomFormatWhenRenaming": false,
+   "specifications": [
+    {
+     "name": "Dual Audio",
+     "implementation": "ReleaseTitleSpecification",
+     "implementationName": "Release Title",
+     "negate": false,
+     "required": false,
+     "fields": [
+      {
+       "order": 0,
+       "name": "value",
+       "label": "Regular Expression",
+       "value": "dual[ ._-]?audio",
+       "type": "textbox"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "x265",
+   "includeCustomFormatWhenRenaming": false,
+   "specifications": [
+    {
+     "name": "x265",
+     "implementation": "ReleaseTitleSpecification",
+     "implementationName": "Release Title",
+     "negate": false,
+     "required": false,
+     "fields": [
+      {
+       "order": 0,
+       "name": "value",
+       "label": "Regular Expression",
+       "value": "x265|hevc",
+       "type": "textbox"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "customformat_schema": [
+  {
+   "id": 0,
+   "name": "",
+   "implementation": "LanguageSpecification",
+   "implementationName": "Language",
+   "negate": false,
+   "required": false,
+   "fields": [
+    {
+     "order": 0,
+     "name": "value",
+     "label": "Language",
+     "value": 0,
+     "type": "select",
+     "selectOptions": [
+      {
+       "value": -1,
+       "name": "Any"
+      },
+      {
+       "value": -2,
+       "name": "Original"
+      },
+      {
+       "value": 0,
+       "name": "Unknown"
+      },
+      {
+       "value": 1,
+       "name": "English"
+      },
+      {
+       "value": 8,
+       "name": "Japanese"
+      }
+     ]
+    },
+    {
+     "order": 1,
+     "name": "exceptLanguage",
+     "label": "Except Language",
+     "value": false,
+     "type": "checkbox"
+    }
+   ]
+  },
+  {
+   "id": 0,
+   "name": "",
+   "implementation": "ReleaseTitleSpecification",
+   "implementationName": "Release Title",
+   "negate": false,
+   "required": false,
+   "fields": [
+    {
+     "order": 0,
+     "name": "value",
+     "label": "Regular Expression",
+     "value": null,
+     "type": "textbox"
+    }
+   ]
+  }
+ ],
+ "qualityprofiles": [
+  {
+   "id": 1,
+   "name": "Remux-1080p - Anime",
+   "upgradeAllowed": false,
+   "cutoff": 7,
+   "items": [
+    {
+     "quality": {
+      "id": 7,
+      "name": "Bluray-1080p",
+      "source": "bluray",
+      "resolution": 1080
+     },
+     "items": [],
+     "allowed": true
+    },
+    {
+     "quality": {
+      "id": 3,
+      "name": "WEBDL-1080p",
+      "source": "web",
+      "resolution": 1080
+     },
+     "items": [],
+     "allowed": true
+    }
+   ],
+   "minFormatScore": 0,
+   "cutoffFormatScore": 0,
+   "minUpgradeFormatScore": 1,
+   "formatItems": [
+    {
+     "format": 1,
+     "name": "Anime Dual Audio",
+     "score": 0
+    },
+    {
+     "format": 2,
+     "name": "x265",
+     "score": 0
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "HD-1080p",
+   "upgradeAllowed": true,
+   "cutoff": 3,
+   "items": [
+    {
+     "quality": {
+      "id": 3,
+      "name": "WEBDL-1080p",
+      "source": "web",
+      "resolution": 1080
+     },
+     "items": [],
+     "allowed": true
+    }
+   ],
+   "minFormatScore": 0,
+   "cutoffFormatScore": 0,
+   "minUpgradeFormatScore": 1,
+   "formatItems": [
+    {
+     "format": 1,
+     "name": "Anime Dual Audio",
+     "score": 0
+    },
+    {
+     "format": 2,
+     "name": "x265",
+     "score": 0
+    }
+   ]
+  }
+ ],
+ "manualimport": {}
+}
